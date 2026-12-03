@@ -1,0 +1,2682 @@
+function estimatedOrderRevenue(o) {
+  return o.final != null
+    ? o.final
+    : Math.max(0, o.est - (o.discount || 0)) + (o.deliveryFee || 0);
+}
+
+function formatOrderDelivery(order) {
+  const zone = order.deliveryZoneName
+    ? `ค่าจัดส่งโซน ${esc(order.deliveryZoneName)} (${esc(order.deliveryPostalCode)})`
+    : 'ค่าจัดส่ง';
+  return `${zone} ${money(order.deliveryFee || 0)}`;
+}
+
+const CATS = ['ทั้งหมด','ผัก','ผลไม้','ไก่'];
+const BEST_SELLER_IDS = [1, 2, 5, 7];
+const PROMOTION_PRODUCT_IDS = [5, 7, 6];
+const IMAGE_BUCKET = 'market-product-images';
+const supabaseClient = window.supabase && window.MARKET_SUPABASE_URL && window.MARKET_SUPABASE_PUBLISHABLE_KEY
+  ? window.supabase.createClient(window.MARKET_SUPABASE_URL, window.MARKET_SUPABASE_PUBLISHABLE_KEY)
+  : null;
+let databaseReady = false;
+const products = [
+  {
+    id: 1,
+    cat: 'ผัก',
+    name: 'ผักคะน้า',
+    price: 30,
+    unit: 'กำ',
+    stock: 40,
+    kw: 'คะน้า,ผักใบเขียว',
+    emoji: '🥬',
+    image: 'images/chinese-kale.png',
+    desc: 'ผักคะน้าสดใหม่ เหมาะสำหรับทำอาหาร'
+  },
+  {
+    id: 2,
+    cat: 'ผัก',
+    name: 'มะเขือเทศ',
+    price: 40,
+    unit: 'กก.',
+    stock: 20,
+    kw: 'มะเขือ',
+    emoji: '🍅',
+    image: 'images/tomato.png',
+    desc: 'มะเขือเทศสด เหมาะสำหรับทำอาหาร'
+  },
+  {
+    id: 3,
+    cat: 'ผัก',
+    name: 'แครอท',
+    price: 35,
+    unit: 'กก.',
+    stock: 25,
+    kw: 'หัวแครอท',
+    emoji: '🥕',
+    image: 'images/carrot.png',
+    desc: 'แครอทสด มีสีสันสวยงาม'
+  },
+  {
+    id: 4,
+    cat: 'ผัก',
+    name: 'แตงกวา',
+    price: 25,
+    unit: 'กก.',
+    stock: 30,
+    kw: 'แตง',
+    emoji: '🥒',
+    image: 'images/cucumber.png',
+    desc: 'แตงกวาสด กรอบ อร่อย'
+  },
+  {
+    id: 5,
+    cat: 'ผลไม้',
+    name: 'กล้วย',
+    price: 45,
+    unit: 'กก.',
+    stock: 15,
+    kw: 'กล้วย',
+    emoji: '🍌',
+    image: 'images/banana.png',
+    desc: 'กล้วยหอมสุกกำลังดี'
+  },
+  {
+    id: 6,
+    cat: 'ผลไม้',
+    name: 'ส้มเขียวหวาน',
+    price: 60,
+    unit: 'กก.',
+    stock: 18,
+    kw: 'ส้ม',
+    emoji: '🍊',
+    image: 'images/tangerine.png',
+    desc: 'ส้มเขียวหวาน หวานฉ่ำ'
+  },
+  {
+    id: 7,
+    cat: 'ไก่',
+    name: 'อกไก่',
+    price: 90,
+    unit: 'กก.',
+    stock: 12,
+    w: true,
+    prepOptions: true,
+    kw: 'ไก่อก,เนื้อไก่,สันในไก่',
+    emoji: '🍗',
+    image: 'images/chicken-breast.png',
+    desc: 'อกไก่สด แช่เย็น'
+  },
+  {
+    id: 8,
+    cat: 'ไก่',
+    name: 'สะโพกไก่',
+    price: 80,
+    unit: 'กก.',
+    stock: 10,
+    w: true,
+    prepOptions: true,
+    kw: 'ไก่สะโพก,น่องติดสะโพก',
+    emoji: '🍗',
+    image: 'images/chicken-thigh.png',
+    desc: 'สะโพกไก่สด แช่เย็น'
+  },
+  {
+    id: 9,
+    cat: 'ไก่',
+    name: 'ปีกไก่',
+    price: 85,
+    unit: 'กก.',
+    stock: 10,
+    w: true,
+    prepOptions: true,
+    kw: 'ไก่ปีก,ปีกบน',
+    emoji: '🍗',
+    image: 'images/chicken-wings.png',
+    desc: 'ไก่สด แช่เย็น'
+  },
+  {
+    id: 10,
+    cat: 'ผลไม้',
+    name: 'องุ่น',
+    price: 75,
+    unit: 'กก.',
+    stock: 10,
+    w: true,
+    prepOptions: true,
+    kw: 'องุ่นหวาน,แช่เย็น',
+    emoji: '🍇',
+    image: 'images/grapes.png',
+    desc: 'องุ่นหวาน แช่เย็น'
+  }
+];
+
+const ST = {pending:'รอยืนยัน',
+      confirmed:'ยืนยันแล้ว',
+      preparing:'กำลังเตรียม',
+      weighed:'ชั่งแล้ว',
+      delivering:'กำลังจัดส่ง',
+      delivered:'ส่งแล้ว',
+      cancelled:'ยกเลิก'};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, 
+      c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const byId = id => products.find(p => p.id === id);
+const THEME_STORAGE_KEY = 'marketTheme';
+const localDateKey = date => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+const isProductExpired = p => Boolean(p && p.expiryDate && p.expiryDate < localDateKey(new Date()));
+const step = p => p.w ? 0.5 : 1;
+const r2 = n => Math.round(n * 100) / 100;
+const money = n => Number(n).toLocaleString('th-TH',
+      {maximumFractionDigits:2}) + ' บาท';
+const pic = p => p.image ? `<img src="${p.image}" alt="${esc(p.name)}" onerror="this.outerHTML='<div class=emo>${p.emoji}</div>'">` : `<div class="emo">${p.emoji}</div>`;
+const qtyText = (p,q) => (p.w ? '≈ ' : '') + q + ' ' + p.unit;
+
+function setDarkMode(enabled, persist = true) {
+  const theme = enabled ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = enabled ? '#17231a' : '#f5f3eb';
+  const toggle = $('darkModeToggle');
+  if (toggle) toggle.checked = enabled;
+  if (persist) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch(error) {
+      console.error('Could not save theme preference', error);
+      toast('บันทึกการตั้งค่าไม่ได้');
+    }
+  }
+}
+
+function openSettings() {
+  closeCornerMenus();
+  showPage('settings');
+}
+
+function closeSettings() {
+  showPage('home');
+}
+
+try {
+  setDarkMode(localStorage.getItem(THEME_STORAGE_KEY) === 'dark', false);
+} catch(error) {
+  console.error('Could not load theme preference', error);
+  setDarkMode(false, false);
+}
+
+let cart = [], 
+      cat = 'ทั้งหมด', 
+      q = '', 
+      shopProductIds = null,
+      selected = 1, 
+      adminMode = false, 
+      orders = [],
+      orderQuery = '',
+      orderFilter = 'ทั้งหมด',
+      adminView = 'dashboard',
+      historyQuery = '',
+      activityLog = [],
+      savedAddress = null,
+      currentUser = null,
+      authMode = 'login',
+      promotions = [],
+      deliveryZones = [],
+      deliveryZonesReady = false,
+      activeCouponCode = '',
+      storeContact = null,
+      contactMessages = [],
+      storeNotifications = [],
+      unreadNotificationCount = 0,
+      notificationChannel = null,
+      notificationUserId = null,
+      notificationLoadError = '',
+      memberProfiles = [],
+      memberQuery = '',
+      salesReport = null,
+      salesReportError = '',
+      chatHistory = [],
+      chatSending = false,
+      chatStatusError = '';
+const FAVORITES_STORAGE_KEY = 'marketFavorites';
+let favorites = [];
+try {
+  const storedFavorites = JSON.parse(localStorage.getItem(FAVORITES_STORAGE_KEY) || '[]');
+  favorites = Array.isArray(storedFavorites)
+    ? storedFavorites.map(Number).filter(id => Number.isFinite(id))
+    : [];
+} catch(error) {
+  favorites = [];
+}
+const save = () => {
+  try { localStorage.setItem('activityLog', JSON.stringify(activityLog)); } catch(e) {}
+};
+
+function setBackendStatus(message, isError = false) {
+  const status = $('backendStatus');
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle('error', isError);
+  status.hidden = !message;
+}
+
+function reportBackendError(context, error) {
+  console.error(context, error);
+  const message = error && error.message ? error.message : String(error || 'Unknown error');
+  setBackendStatus(`${context}: ${message}`, true);
+  toast(`${context}: ${message}`);
+}
+
+function productFromDatabase(row) {
+  const localImage = products.find(p => p.id === Number(row.id));
+  const image = row.image_path
+    ? supabaseClient.storage.from(IMAGE_BUCKET).getPublicUrl(row.image_path).data.publicUrl
+    : normalizeLocalProductImage(row.image_url || (localImage && localImage.image) || '');
+  return {
+    id:Number(row.id),
+    cat:row.category,
+    name:row.name,
+    price:Number(row.price),
+    unit:row.unit,
+    stock:Number(row.stock),
+    w:Boolean(row.is_weight),
+    kw:row.keywords || row.name,
+    emoji:row.emoji || '🛒',
+    image,
+    imageUrl:row.image_url || '',
+    imagePath:row.image_path || null,
+    desc:row.description || '',
+    expiryDate:row.expires_on || '',
+    active:Boolean(row.is_active)
+  };
+}
+
+function normalizeLocalProductImage(image) {
+  if (typeof image !== 'string' || !image.startsWith('images/')) return image;
+  const [path, ...query] = image.split('?');
+  const filename = path.slice('images/'.length).toLowerCase().replace(/\s+/g, '-');
+  return `images/${filename}${query.length ? `?${query.join('?')}` : ''}`;
+}
+
+async function loadProductsFromDatabase() {
+  const {data, error} = await supabaseClient
+    .from('market_products')
+    .select('*')
+    .order('id');
+  if (error) throw error;
+  products.splice(0, products.length, ...data.map(productFromDatabase));
+  renderProducts();
+}
+
+async function loadPromotionsFromDatabase() {
+  const {data, error} = await supabaseClient
+    .from('market_promotions')
+    .select('*')
+    .order('code');
+  if (error) throw error;
+  promotions = data.map(p => ({
+    code:p.code,
+    kind:p.kind,
+    value:Number(p.value),
+    minSubtotal:Number(p.min_subtotal),
+    active:Boolean(p.active),
+    validFrom:p.valid_from || '',
+    validUntil:p.valid_until || ''
+  }));
+}
+
+async function loadDeliveryZonesFromDatabase() {
+  deliveryZonesReady = false;
+  deliveryZones = [];
+  let data;
+  try {
+    const result = await supabaseClient
+      .from('market_delivery_zones')
+      .select('id,name,fee,active,market_delivery_zone_postcodes(postal_code)')
+      .order('name');
+    if (result.error) throw result.error;
+    data = result.data;
+  } catch(error) {
+    if ($('checkout').classList.contains('active')) renderCheckout();
+    throw error;
+  }
+  deliveryZones = data.map(zone => ({
+    id:Number(zone.id),
+    name:zone.name,
+    fee:Number(zone.fee),
+    active:Boolean(zone.active),
+    postalCodes:(zone.market_delivery_zone_postcodes || []).map(postcode => postcode.postal_code)
+  }));
+  deliveryZonesReady = true;
+  if ($('checkout').classList.contains('active')) renderCheckout();
+}
+
+async function loadOrdersFromDatabase() {
+  if (!currentUser) {
+    orders = [];
+    return;
+  }
+  const {data, error} = await supabaseClient
+    .from('market_orders')
+    .select('*, market_order_items(*)')
+    .order('created_at', {ascending:false});
+  if (error) throw error;
+  orders = data.map(o => {
+    const items = (o.market_order_items || []).map(i => ({
+      id:Number(i.id),
+      productId:Number(i.product_id),
+      name:i.name,
+      cat:i.category,
+      unit:i.unit,
+      price:Number(i.price),
+      qty:Number(i.quantity),
+      actual:i.actual_quantity == null ? null : Number(i.actual_quantity),
+      w:Boolean(i.is_weight)
+    }));
+    return {
+      id:Number(o.id),
+      userId:o.user_id,
+      name:o.customer_name,
+      phone:o.customer_phone,
+      address:o.shipping_address,
+      slot:o.delivery_slot,
+      sub:o.substitution_policy,
+      chickenPrep:o.chicken_prep,
+      pay:o.payment_method === 'PromptPay' ? 'PromptPay (จำลอง)' : o.payment_method,
+      deliveryFee:Number(o.delivery_fee),
+      deliveryPostalCode:o.delivery_postal_code || '',
+      deliveryZoneName:o.delivery_zone_name || '',
+      note:o.note,
+      couponCode:o.coupon_code || '',
+      discount:Number(o.discount),
+      est:Number(o.subtotal),
+      final:items.some(i => i.w && i.actual == null) ? null : Number(o.final_total),
+      status:o.status,
+      etaMinutes:o.eta_minutes,
+      etaStart:o.eta_start,
+      pointsAwarded:Number(o.points_awarded),
+      createdAt:o.created_at,
+      updatedAt:o.updated_at,
+      items
+    };
+  });
+}
+
+async function refreshCurrentProfile() {
+  if (!currentUser) return;
+  const {data:profile, error} = await supabaseClient
+    .from('market_profiles')
+    .select('display_name,phone,shipping_address,shipping_postal_code,role,points')
+    .eq('id', currentUser.id)
+    .maybeSingle();
+  if (error) throw error;
+  let savedProfile = profile;
+  if (!savedProfile) {
+    const {data, error:insertError} = await supabaseClient
+      .from('market_profiles')
+      .upsert({id:currentUser.id, display_name:currentUser.name}, {onConflict:'id'})
+      .select('display_name,phone,shipping_address,shipping_postal_code,role,points')
+      .single();
+    if (insertError) throw insertError;
+    savedProfile = data;
+  }
+  currentUser.name = savedProfile.display_name || currentUser.name;
+  currentUser.role = savedProfile.role;
+  currentUser.points = Number(savedProfile.points) || 0;
+  savedAddress = {
+    name:currentUser.name,
+    phone:savedProfile.phone || '',
+    address:savedProfile.shipping_address || '',
+    postalCode:savedProfile.shipping_postal_code || ''
+  };
+  updateAccountButton();
+}
+
+function renderContactFormDefaults() {
+  if (!currentUser) return;
+  if (!$('contactName').value) $('contactName').value = currentUser.name || '';
+  if (!$('contactEmail').value) $('contactEmail').value = currentUser.email || '';
+  if (!$('contactPhone').value && savedAddress) $('contactPhone').value = savedAddress.phone || '';
+}
+
+function renderStoreContact() {
+  const details = $('storeContactDetails');
+  if (!details) return;
+  const contact = storeContact || {};
+  const rows = [
+    ['โทรศัพท์', contact.phone, value => `tel:${value.replace(/[^\d+]/g, '')}`],
+    ['อีเมล', contact.email, value => `mailto:${value}`],
+    ['ที่อยู่', contact.address, value => ''],
+    ['เวลาทำการ', contact.hours, value => '']
+  ];
+  const present = rows.filter(([, value]) => String(value || '').trim());
+  details.innerHTML = present.length
+    ? present.map(([label, value, href]) => {
+      const content = href(value)
+        ? `<a href="${esc(href(value))}">${esc(value)}</a>`
+        : `<span>${esc(value)}</span>`;
+      return `<p class="contact-detail-row"><strong>${label}</strong>${content}</p>`;
+    }).join('')
+    : '<p class="contact-empty">ร้านยังไม่ได้ตั้งค่าข้อมูลติดต่อ กรุณาส่งข้อความถึงร้านผ่านแบบฟอร์ม</p>';
+}
+
+async function loadStoreContact() {
+  const {data, error} = await supabaseClient
+    .from('market_store_contact')
+    .select('phone,email,address,hours')
+    .eq('id', 1)
+    .maybeSingle();
+  if (error) throw error;
+  storeContact = data || {phone:'', email:'', address:'', hours:''};
+  renderStoreContact();
+}
+
+async function submitContactMessage(event) {
+  event.preventDefault();
+  const form = $('contactForm');
+  const status = $('contactFormStatus');
+  if ($('contactWebsite').value.trim()) {
+    status.textContent = 'ส่งข้อความไม่สำเร็จ กรุณาตรวจสอบข้อมูลแล้วลองใหม่';
+    return;
+  }
+  const submitButton = $('contactSubmitButton');
+  submitButton.disabled = true;
+  status.textContent = 'กำลังส่งข้อความ…';
+  try {
+    const {error} = await supabaseClient.rpc('market_submit_contact_message', {
+      p_name:$('contactName').value.trim(),
+      p_email:$('contactEmail').value.trim(),
+      p_phone:$('contactPhone').value.trim(),
+      p_message:$('contactMessage').value.trim()
+    });
+    if (error) throw error;
+    form.reset();
+    renderContactFormDefaults();
+    status.textContent = 'ส่งข้อความเรียบร้อยแล้ว เจ้าของร้านจะติดตามข้อความนี้';
+    toast('ส่งข้อความถึงร้านแล้ว');
+  } catch(error) {
+    status.textContent = 'ส่งข้อความไม่สำเร็จ กรุณาลองใหม่ภายหลัง';
+    reportBackendError('ส่งข้อความติดต่อร้านไม่สำเร็จ', error);
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function loadContactMessages() {
+  const results = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const {data, error} = await supabaseClient
+      .from('market_contact_messages')
+      .select('id,name,email,phone,message,created_at,resolved_at')
+      .order('created_at', {ascending:false})
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    results.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  contactMessages = results;
+}
+
+async function saveStoreContact() {
+  if (!currentUser || currentUser.role !== 'admin') return toast('บัญชีนี้ไม่มีสิทธิ์จัดการข้อมูลร้าน');
+  const values = {
+    phone:$('storeContactPhone').value.trim(),
+    email:$('storeContactEmail').value.trim(),
+    address:$('storeContactAddress').value.trim(),
+    hours:$('storeContactHours').value.trim(),
+    updated_at:new Date().toISOString()
+  };
+  if (values.email && !$('storeContactEmail').validity.valid) return toast('กรุณาตรวจสอบอีเมลร้าน');
+  try {
+    const {error} = await supabaseClient
+      .from('market_store_contact')
+      .update(values)
+      .eq('id', 1);
+    if (error) throw error;
+    storeContact = {...values};
+    renderStoreContact();
+    toast('บันทึกข้อมูลติดต่อร้านแล้ว');
+  } catch(error) {
+    reportBackendError('บันทึกข้อมูลติดต่อร้านไม่สำเร็จ', error);
+  }
+}
+
+async function setContactMessageResolved(messageId, resolved) {
+  if (!currentUser || currentUser.role !== 'admin') return toast('บัญชีนี้ไม่มีสิทธิ์จัดการข้อความ');
+  try {
+    const {error} = await supabaseClient
+      .from('market_contact_messages')
+      .update({resolved_at:resolved ? new Date().toISOString() : null})
+      .eq('id', messageId);
+    if (error) throw error;
+    await loadContactMessages();
+    renderOrders();
+  } catch(error) {
+    reportBackendError('อัปเดตสถานะข้อความไม่สำเร็จ', error);
+  }
+}
+
+async function syncAuthSession(session) {
+  const user = session && session.user;
+  if (!user) {
+    clearAdminRealtime();
+    currentUser = null;
+    chatHistory = [];
+    chatStatusError = '';
+    $('messages').innerHTML = '';
+    say('AI', 'สวัสดีครับ เข้าสู่ระบบเพื่อเริ่มสนทนากับผู้ช่วยตลาดสด');
+    $('contactForm')?.reset();
+    $('contactFormStatus').textContent = '';
+    savedAddress = null;
+    orders = [];
+    adminMode = false;
+    updateAccountButton();
+    try { await loadDeliveryZonesFromDatabase(); }
+    catch(error) { reportBackendError('โหลดโซนจัดส่งไม่สำเร็จ', error); }
+    if ($('orders').classList.contains('active')) renderOrders();
+    return;
+  }
+
+  if (currentUser && currentUser.id !== user.id) {
+    savedAddress = null;
+    chatHistory = [];
+    chatStatusError = '';
+    $('messages').innerHTML = '';
+    say('AI', 'สวัสดีครับ สนใจสินค้าอะไรสอบถามได้เลยครับ');
+    $('contactForm')?.reset();
+    $('contactFormStatus').textContent = '';
+  }
+  currentUser = {
+    id:user.id,
+    name:user.user_metadata.full_name || user.email || 'ลูกค้า',
+    email:user.email || '',
+    role:'customer',
+    points:0,
+    createdAt:user.created_at || null
+  };
+  try { await refreshCurrentProfile(); }
+  catch(error) { reportBackendError('โหลดโปรไฟล์ไม่สำเร็จ', error); }
+  if ($('contact').classList.contains('active')) renderContactFormDefaults();
+  if (currentUser.role === 'admin') {
+    setupAdminRealtime().catch(error => reportBackendError('เชื่อมต่อแจ้งเตือนหลังร้านไม่สำเร็จ', error));
+  } else {
+    clearAdminRealtime();
+  }
+  try { await loadDeliveryZonesFromDatabase(); }
+  catch(error) { reportBackendError('โหลดโซนจัดส่งไม่สำเร็จ', error); }
+  if (adminMode && currentUser.role !== 'admin') {
+    adminMode = false;
+    showPage('shop');
+  }
+  try {
+    await loadOrdersFromDatabase();
+    if ($('settings').classList.contains('active')) renderAccountPage();
+    if ($('orders').classList.contains('active')) renderOrders();
+  } catch (loadError) {
+    reportBackendError('โหลดออเดอร์ไม่สำเร็จ', loadError);
+  }
+}
+
+async function initializeSupabase() {
+  if (!supabaseClient) {
+    setBackendStatus('ตั้งค่า Supabase ไม่ครบ ตรวจ supabase-config.js และการโหลด SDK', true);
+    return;
+  }
+  setBackendStatus('กำลังเชื่อมต่อฐานข้อมูล…');
+  try {
+    const {data, error} = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+      window.setTimeout(() => {
+        if (event === 'PASSWORD_RECOVERY') {
+          authMode = 'recovery';
+          renderAuthMode();
+          $('authModal').classList.add('show');
+          setTimeout(() => $('authPassword').focus(), 30);
+        }
+        syncAuthSession(session);
+      }, 0);
+    });
+    await Promise.all([loadProductsFromDatabase(), loadPromotionsFromDatabase()]);
+    databaseReady = true;
+    setBackendStatus('เชื่อมต่อฐานข้อมูลแล้ว');
+    await syncAuthSession(data.session);
+  } catch(error) {
+    databaseReady = false;
+    if (error && error.code === 'PGRST205') {
+      setBackendStatus('ยังไม่พบตารางร้านค้าใน Supabase กรุณารันไฟล์ supabase-schema.sql ใน SQL Editor', true);
+      console.error('Supabase schema is not installed', error);
+    } else {
+      reportBackendError('เชื่อมต่อ Supabase ไม่สำเร็จ', error);
+    }
+  }
+}
+
+function updateAccountButton() {
+  const settingsAccountButton = $('settingsAccountButton');
+  if (settingsAccountButton) settingsAccountButton.textContent = 'ออกจากระบบ';
+  renderAccountPage();
+  updateChatAccess();
+}
+
+function getAccountInitial(name) {
+  const value = String(name || 'ลูกค้า').trim();
+  return value ? value.charAt(0).toUpperCase() : 'A';
+}
+
+function renderAccountPage() {
+  const content = $('accountContent');
+  if (!content) return;
+
+  content.hidden = false;
+  $('accountPersonalCard').hidden = !currentUser;
+  $('accountAddressCard').hidden = !currentUser;
+  if (!currentUser) {
+    ['accountHeroAvatar','accountProfileAvatar'].forEach(id => {
+      $(id).textContent = '👤';
+      $(id).style.backgroundImage = '';
+    });
+    $('accountHeroName').textContent = 'บัญชีผู้ใช้';
+    $('accountHeroEmail').textContent = '';
+    $('accountMemberSince').textContent = '';
+    $('accountMemberBadge').textContent = '';
+    $('accountLoginButton').hidden = false;
+    $('accountEditHero').hidden = true;
+    $('accountName').value = '';
+    $('accountEmail').value = '';
+    $('accountPhone').value = '';
+    $('accountPostalCode').value = '';
+    $('accountAddress').value = '';
+    $('accountOrderSummary').textContent = 'เข้าสู่ระบบเพื่อดูประวัติการสั่งซื้อ';
+    $('accountPointsSummary').textContent = '—';
+    $('accountHistoryEmpty').hidden = false;
+    $('accountOrderList').hidden = true;
+    $('accountOrderList').innerHTML = '';
+    $('accountAllOrdersButton').hidden = true;
+    $('accountSecurityTitle').textContent = 'เข้าสู่ระบบเพื่อดูสถานะ';
+    $('accountSecurityDescription').textContent = 'ข้อมูลความปลอดภัยของบัญชีจะแสดงหลังเข้าสู่ระบบ';
+    $('settingsBackofficeButton').hidden = true;
+    $('settingsAccountButton').textContent = 'เข้าสู่ระบบ';
+    $('accountLogoutNavButton').lastChild.textContent = ' เข้าสู่ระบบ';
+    return;
+  }
+
+  const initial = getAccountInitial(currentUser.name);
+  const phone = savedAddress ? savedAddress.phone || '' : '';
+  const postalCode = savedAddress ? savedAddress.postalCode || '' : '';
+  const address = savedAddress ? savedAddress.address || '' : '';
+  const createdAt = currentUser.createdAt ? new Date(currentUser.createdAt) : null;
+  const joinedText = createdAt && !Number.isNaN(createdAt.getTime())
+    ? `สมัครสมาชิก ${createdAt.toLocaleDateString('th-TH')}`
+    : 'สมัครสมาชิกแล้ว';
+  const orderCount = currentUser
+    ? orders.filter(order => order.userId === currentUser.id).length
+    : 0;
+  const recentOrders = orders
+    .filter(order => order.userId === currentUser.id)
+    .slice(0, 3);
+  const accountCartCount = $('accountCartCount');
+  if (accountCartCount) accountCartCount.textContent = cart.length;
+
+  ['accountHeroAvatar','accountProfileAvatar'].forEach(id => {
+    if ($(id)) {
+      $(id).textContent = initial;
+      $(id).style.backgroundImage = '';
+    }
+  });
+  $('accountHeroName').textContent = currentUser.name || 'ลูกค้า';
+  $('accountLoginButton').hidden = true;
+  $('accountEditHero').hidden = false;
+  $('accountHeroEmail').textContent = currentUser.email || '';
+  $('accountMemberSince').textContent = joinedText;
+  $('accountMemberBadge').textContent = currentUser.role === 'admin' ? 'ผู้ดูแลระบบ' : 'สมาชิกทั่วไป';
+  $('accountName').value = currentUser.name || '';
+  $('accountEmail').value = currentUser.email || '';
+  $('accountPhone').value = phone;
+  $('accountPostalCode').value = postalCode;
+  $('accountAddress').value = address;
+  $('accountOrderSummary').textContent = orderCount
+    ? `มีออเดอร์ทั้งหมด ${orderCount} รายการ`
+    : 'ยังไม่มีออเดอร์';
+  $('accountPointsSummary').textContent = getUserPoints().toLocaleString('th-TH');
+  $('accountSecurityTitle').textContent = 'บัญชีมีความปลอดภัย';
+  $('accountSecurityDescription').textContent = 'เข้าใช้งานผ่าน Supabase';
+  $('accountLogoutNavButton').lastChild.textContent = ' ออกจากระบบ';
+  $('accountHistoryEmpty').hidden = orderCount > 0;
+  $('accountOrderList').hidden = orderCount === 0;
+  $('accountAllOrdersButton').hidden = orderCount === 0;
+  $('accountOrderList').innerHTML = recentOrders.map(order => {
+    const status = ST[order.status] || order.status;
+    const date = order.createdAt ? new Date(order.createdAt).toLocaleDateString('th-TH') : '';
+    return `<article class="account-order-item">
+      <div><strong>ออเดอร์ #${esc(order.id)}</strong><span>${esc(status || '')}</span></div>
+      <small>${esc(date)}${date ? ' · ' : ''}${order.items.length} รายการ</small>
+      <b>${money(estimatedOrderRevenue(order))}</b>
+    </article>`;
+  }).join('');
+  $('settingsBackofficeButton').hidden = currentUser.role !== 'admin';
+  $('settingsAccountButton').textContent = 'ออกจากระบบ';
+}
+
+function accountSessionAction() {
+  if (currentUser) return logout();
+  closeSettings();
+  openAuth();
+}
+
+function accountPasswordAction() {
+  if (!currentUser) return accountSessionAction();
+  closeSettings();
+  openPasswordReset();
+}
+
+async function saveAccountProfile() {
+  if (!currentUser) return openAuth();
+  const name = $('accountName').value.trim();
+  const phone = $('accountPhone').value.replace(/\D/g, '');
+  const postalCode = $('accountPostalCode').value.trim();
+  const address = $('accountAddress').value.trim();
+  if (!name) return toast('กรุณากรอกชื่อผู้ใช้');
+  if (phone && !/^0[0-9]{9}$/.test(phone)) return toast('กรุณากรอกเบอร์โทรศัพท์ 10 หลัก');
+  if (postalCode && !/^[0-9]{5}$/.test(postalCode)) return toast('รหัสไปรษณีย์ต้องมี 5 หลัก');
+  if (!supabaseClient) return toast('ยังไม่ได้ตั้งค่า Supabase');
+  try {
+    const {error} = await supabaseClient.from('market_profiles').upsert({
+      id:currentUser.id,
+      display_name:name,
+      phone,
+      shipping_address:address,
+      shipping_postal_code:postalCode
+    }, {onConflict:'id'});
+    if (error) throw error;
+    currentUser.name = name;
+    savedAddress = {name, phone, address, postalCode};
+    updateAccountButton();
+    toast('บันทึกข้อมูลบัญชีเรียบร้อยแล้ว');
+  } catch(error) {
+    reportBackendError('บันทึกข้อมูลบัญชีไม่สำเร็จ', error);
+  }
+}
+
+function openPasswordReset() {
+  authMode = 'reset';
+  renderAuthMode();
+  $('authEmail').value = currentUser ? currentUser.email || '' : '';
+  $('authModal').classList.add('show');
+  setTimeout(() => $('authEmail').focus(), 30);
+}
+
+function openAuth() {
+  if (currentUser) {
+    if (confirm(`ออกจากระบบ ${currentUser.name || currentUser.email} หรือไม่?`)) logout();
+    return;
+  }
+  authMode = 'login';
+  renderAuthMode();
+  $('authModal').classList.add('show');
+  setTimeout(() => $('authEmail').focus(), 30);
+}
+
+function closeAuth() {
+  $('authModal').classList.remove('show');
+  if (authMode === 'reset' || authMode === 'recovery') {
+    authMode = 'login';
+  }
+}
+
+function openAccount() {
+  closeCornerMenus();
+  setActiveBottomNav('account');
+  if (currentUser) openOrders(false);
+  else openAuth();
+}
+
+function toggleCornerMenu(side) {
+  const dropdown = $(side === 'left' ? 'leftMenuDropdown' : 'rightMenuDropdown');
+  const isOpen = dropdown.classList.contains('open');
+  closeCornerMenus();
+  if (!isOpen) {
+    dropdown.classList.add('open');
+    document.querySelectorAll('.corner-menu-backdrop').forEach(backdrop =>
+      backdrop.classList.add('open'));
+  }
+}
+
+function closeCornerMenus() {
+  document.querySelectorAll('.corner-dropdown').forEach(menu => menu.classList.remove('open'));
+  document.querySelectorAll('.corner-menu-backdrop').forEach(backdrop =>
+    backdrop.classList.remove('open'));
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('settings') && $('settings').classList.contains('active')) closeSettings();
+});
+
+function renderAuthMode() {
+  const registering = authMode === 'register';
+  const resetting = authMode === 'reset';
+  const recovering = authMode === 'recovery';
+  const subtitle = $('authModal').querySelector('.auth-subtitle');
+  $('authTitle').textContent = registering
+    ? 'สมัครสมาชิก'
+    : resetting
+      ? 'ลืมรหัสผ่าน'
+      : recovering
+        ? 'ตั้งรหัสผ่านใหม่'
+        : 'ลงชื่อเข้าใช้';
+  subtitle.textContent = recovering
+    ? 'กรุณากำหนดรหัสผ่านใหม่ของคุณ'
+    : resetting
+      ? 'กรอกอีเมลเพื่อรับลิงก์สำหรับรีเซ็ตรหัสผ่าน'
+      : 'เข้าสู่ระบบเพื่อสั่งซื้อและดูออเดอร์ของคุณ';
+  $('authSubmit').textContent = registering
+    ? 'สร้างบัญชี'
+    : resetting
+      ? 'ส่งลิงก์รีเซ็ตรหัสผ่าน'
+      : recovering
+        ? 'บันทึกรหัสผ่านใหม่'
+        : 'เข้าสู่ระบบ';
+  document.querySelectorAll('.auth-name-field').forEach(field =>
+    field.classList.toggle('is-visible', registering));
+  $('authPassword').autocomplete = registering ? 'new-password' : 'current-password';
+  $('forgotPasswordButton').hidden = !authMode || authMode !== 'login';
+  $('authFacebookButton').hidden = resetting || recovering;
+  $('authEmailLabel').classList.toggle('is-hidden', recovering);
+  $('authEmail').classList.toggle('is-hidden', recovering);
+  $('authPasswordLabel').classList.toggle('is-hidden', resetting);
+  $('authPassword').classList.toggle('is-hidden', resetting);
+  $('authPasswordLabel').textContent = recovering ? 'รหัสผ่านใหม่' : 'รหัสผ่าน';
+  $('authPassword').placeholder = registering || recovering ? 'อย่างน้อย 6 ตัวอักษร' : 'รหัสผ่าน';
+  document.querySelector('.auth-switch').hidden = recovering;
+  if (resetting) {
+    $('authSwitchText').textContent = 'จำรหัสผ่านได้แล้ว?';
+    document.querySelector('.auth-switch button').textContent = 'กลับไปเข้าสู่ระบบ';
+  } else if (registering) {
+    $('authSwitchText').textContent = 'มีบัญชีอยู่แล้ว?';
+    document.querySelector('.auth-switch button').textContent = 'ลงชื่อเข้าใช้';
+  } else {
+    $('authSwitchText').textContent = 'ยังไม่มีบัญชี?';
+    document.querySelector('.auth-switch button').textContent = 'สมัครสมาชิก';
+  }
+}
+
+function toggleAuthMode() {
+  authMode = authMode === 'login' || authMode === 'reset'
+    ? (authMode === 'reset' ? 'login' : 'register')
+    : 'login';
+  renderAuthMode();
+}
+
+function requestPasswordReset() {
+  authMode = 'reset';
+  renderAuthMode();
+  $('authEmail').focus();
+}
+
+async function submitAuth() {
+  const email = $('authEmail').value.trim().toLowerCase();
+  const password = $('authPassword').value;
+  const name = $('authName').value.trim();
+  if (!supabaseClient) return toast('ยังไม่ได้ตั้งค่า Supabase');
+  if (authMode !== 'recovery' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return toast('กรุณากรอกอีเมลให้ถูกต้อง');
+  }
+  if (authMode !== 'reset' && password.length < 6) {
+    return toast('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร');
+  }
+  if (authMode === 'register' && !name) return toast('กรุณากรอกชื่อผู้ใช้');
+  try {
+    let result;
+    if (authMode === 'reset') {
+      result = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}${window.location.pathname}`
+      });
+    } else if (authMode === 'recovery') {
+      result = await supabaseClient.auth.updateUser({password});
+    } else {
+      result = authMode === 'register'
+        ? await supabaseClient.auth.signUp({
+            email,
+            password,
+            options:{data:{full_name:name}}
+          })
+        : await supabaseClient.auth.signInWithPassword({email, password});
+    }
+    if (result.error) throw result.error;
+    $('authPassword').value = '';
+    if (authMode === 'reset') {
+      closeAuth();
+      toast('ส่งลิงก์รีเซ็ตรหัสผ่านไปที่อีเมลแล้ว');
+      return;
+    }
+    if (authMode === 'recovery') {
+      closeAuth();
+      toast('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+      return;
+    }
+    if (!result.data.session) {
+      closeAuth();
+      toast('สมัครสมาชิกแล้ว กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ');
+      return;
+    }
+    await syncAuthSession(result.data.session);
+    if (!$('customerName').value) $('customerName').value = currentUser.name;
+    closeAuth();
+    toast(`ยินดีต้อนรับ ${currentUser.name}`);
+  } catch(error) {
+    const actionMessage = authMode === 'register'
+      ? 'สมัครสมาชิกไม่สำเร็จ'
+      : authMode === 'reset'
+        ? 'ส่งลิงก์รีเซ็ตรหัสผ่านไม่สำเร็จ'
+        : authMode === 'recovery'
+          ? 'เปลี่ยนรหัสผ่านไม่สำเร็จ'
+          : 'เข้าสู่ระบบไม่สำเร็จ';
+    reportBackendError(actionMessage, error);
+  }
+}
+
+async function loginFacebook() {
+  if (!supabaseClient) return toast('ยังไม่ได้ตั้งค่า Supabase');
+  try {
+    const {error} = await supabaseClient.auth.signInWithOAuth({
+      provider:'facebook',
+      options:{redirectTo:window.location.href}
+    });
+    if (error) reportBackendError('เข้าสู่ระบบ Facebook ไม่สำเร็จ', error);
+  } catch(error) {
+    reportBackendError('เข้าสู่ระบบ Facebook ไม่สำเร็จ', error);
+  }
+}
+
+async function logout() {
+  if (!supabaseClient) return toast('ยังไม่ได้ตั้งค่า Supabase');
+  try {
+    const {error} = await supabaseClient.auth.signOut();
+    if (error) throw error;
+    currentUser = null;
+    orders = [];
+    savedAddress = null;
+    adminMode = false;
+    updateAccountButton();
+    toast('ออกจากระบบแล้ว');
+  } catch(error) {
+    reportBackendError('ออกจากระบบไม่สำเร็จ', error);
+  }
+}
+
+function toast(t) {
+  const e = $('toast'); e.textContent = t; e.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 1800);
+}
+
+function setActiveBottomNav(page) {
+  document.querySelectorAll('.bottom-nav-item').forEach(button => {
+    const active = button.dataset.page === page;
+    button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+}
+
+function showPage(page, productIds = null) {
+  closeCornerMenus();
+  const pageId = page;
+  document.body.classList.toggle('settings-open', pageId === 'settings');
+  if (pageId === 'shop') {
+    shopProductIds = Array.isArray(productIds) ? productIds.map(Number) : null;
+    cat = 'ทั้งหมด';
+    q = '';
+    ['homeSearch','search'].forEach(id => {
+      const input = $(id);
+      if (input) {
+        input.value = '';
+        input.setAttribute('readonly', '');
+      }
+    });
+    renderProducts();
+  }
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  $(pageId).classList.add('active');
+  const navPage = {shop:'home', checkout:'cart', detail:'home', orders:'account'}[pageId] || pageId;
+  setActiveBottomNav(navPage);
+  if (pageId === 'cart') renderCart();
+  if (pageId === 'checkout') renderCheckout();
+  if (pageId === 'orders') renderOrders();
+  if (pageId === 'favorites') renderFavorites();
+  if (pageId === 'settings') renderAccountPage();
+  if (pageId === 'contact') {
+    renderContactFormDefaults();
+    loadStoreContact().catch(error => {
+      $('storeContactDetails').textContent = 'โหลดข้อมูลร้านไม่สำเร็จ กรุณาลองใหม่ภายหลัง';
+      reportBackendError('โหลดข้อมูลติดต่อร้านไม่สำเร็จ', error);
+    });
+  }
+  window.scrollTo(0,0);
+}
+
+function showBestSellers() {
+  showPage('shop', BEST_SELLER_IDS);
+}
+
+function showPromotionalProducts() {
+  showPage('shop', PROMOTION_PRODUCT_IDS);
+}
+
+function returnToShop() {
+  showPage('shop', shopProductIds);
+}
+
+function openOrders(a) {
+  if (!a && !currentUser) {
+    openAuth();
+    return toast('กรุณาเข้าสู่ระบบเพื่อดูออเดอร์');
+  }
+  if (a && (!currentUser || currentUser.role !== 'admin')) {
+    return toast('บัญชีนี้ไม่มีสิทธิ์เข้าหลังร้าน');
+  }
+  adminMode = a;
+  loadOrdersFromDatabase().then(renderOrders).catch(error => reportBackendError('โหลดออเดอร์ไม่สำเร็จ', error));
+  showPage('orders');
+}
+
+function clearAdminRealtime() {
+  if (notificationChannel && supabaseClient) {
+    const channel = notificationChannel;
+    supabaseClient.removeChannel(channel).catch(error => console.error('Could not remove notification channel', error));
+  }
+  notificationChannel = null;
+  notificationUserId = null;
+  storeNotifications = [];
+  unreadNotificationCount = 0;
+}
+
+async function loadStoreNotifications() {
+  if (!currentUser || currentUser.role !== 'admin') return;
+  const [listResult, countResult] = await Promise.all([
+    supabaseClient
+      .from('market_store_notifications')
+      .select('id,type,message,related_order_id,contact_message_id,created_at,read_at')
+      .order('created_at', {ascending:false})
+      .limit(100),
+    supabaseClient
+      .from('market_store_notifications')
+      .select('id', {count:'exact', head:true})
+      .is('read_at', null)
+  ]);
+  if (listResult.error) throw listResult.error;
+  if (countResult.error) throw countResult.error;
+  const realtimeRows = storeNotifications;
+  storeNotifications = [...(listResult.data || []), ...realtimeRows]
+    .filter((notification, index, list) => list.findIndex(item => item.id === notification.id) === index)
+    .sort((a,b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0,100);
+  unreadNotificationCount = countResult.count || 0;
+  notificationLoadError = '';
+  renderNotificationBadge();
+}
+
+function renderNotificationBadge() {
+  const badge = document.querySelector('[data-notification-badge]');
+  if (!badge) return;
+  badge.textContent = String(unreadNotificationCount);
+  badge.hidden = unreadNotificationCount < 1;
+}
+
+function setupAdminRealtime() {
+  if (!supabaseClient || !currentUser || currentUser.role !== 'admin') return Promise.resolve();
+  if (notificationChannel && notificationUserId === currentUser.id) return Promise.resolve();
+  clearAdminRealtime();
+  notificationUserId = currentUser.id;
+  notificationLoadError = '';
+  notificationChannel = supabaseClient
+    .channel(`market-store-notifications-${currentUser.id}`)
+    .on('postgres_changes', {
+      event:'INSERT',
+      schema:'public',
+      table:'market_store_notifications'
+    }, payload => {
+      const notification = payload.new;
+      if (!storeNotifications.some(item => item.id === notification.id)) unreadNotificationCount += 1;
+      storeNotifications = [notification, ...storeNotifications.filter(item => item.id !== notification.id)].slice(0,100);
+      if (adminMode && $('orders').classList.contains('active') && adminView === 'notifications') renderOrders();
+      else renderNotificationBadge();
+      toast(notification.message);
+    })
+    .subscribe(status => {
+      if (['CHANNEL_ERROR','TIMED_OUT'].includes(status) && !notificationLoadError) {
+        notificationLoadError = `สถานะการเชื่อมต่อ Realtime: ${status}`;
+        reportBackendError('เชื่อมต่อแจ้งเตือนหลังร้านไม่สำเร็จ', notificationLoadError);
+      }
+    });
+  loadStoreNotifications()
+    .then(() => {
+      if (adminMode && $('orders').classList.contains('active')) renderOrders();
+    })
+    .catch(error => {
+      notificationLoadError = error.message || String(error);
+      reportBackendError('โหลดการแจ้งเตือนหลังร้านไม่สำเร็จ', error);
+    });
+  return Promise.resolve();
+}
+
+async function setAdminView(view) {
+  if (!currentUser || currentUser.role !== 'admin') return toast('บัญชีนี้ไม่มีสิทธิ์เข้าหลังร้าน');
+  adminView = view;
+  renderOrders();
+  try {
+    if (view === 'members') await loadMemberProfiles();
+    if (view === 'reports') await loadAdminSalesReport();
+    if (view === 'notifications') await loadStoreNotifications();
+    if (view === 'contact') await Promise.all([loadStoreContact(), loadContactMessages()]);
+    renderOrders();
+  } catch(error) {
+    reportBackendError('โหลดข้อมูลส่วนหลังร้านไม่สำเร็จ', error);
+  }
+}
+
+async function loadMemberProfiles() {
+  const results = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const {data, error} = await supabaseClient
+      .from('market_profiles')
+      .select('id,display_name,phone,points,created_at')
+      .eq('role', 'customer')
+      .order('created_at', {ascending:false})
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    results.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  memberProfiles = results;
+}
+
+function defaultSalesReportRange() {
+  const to = new Date();
+  const from = new Date(to);
+  from.setDate(from.getDate() - 29);
+  return {from:localDateKey(from), to:localDateKey(to)};
+}
+
+async function loadAdminSalesReport() {
+  if (!currentUser || currentUser.role !== 'admin') return;
+  const defaults = defaultSalesReportRange();
+  const from = $('reportFrom')?.value || salesReport?.from || defaults.from;
+  const to = $('reportTo')?.value || salesReport?.to || defaults.to;
+  const start = new Date(`${from}T00:00:00`);
+  const end = new Date(`${to}T00:00:00`);
+  const dayCount = Math.floor((end - start) / 86400000) + 1;
+  if (!Number.isFinite(dayCount) || dayCount < 1 || dayCount > 366) {
+    salesReport = {from, to, rows:[]};
+    salesReportError = 'เลือกช่วงวันที่ไม่เกิน 366 วันและวันเริ่มต้นต้องไม่เกินวันสิ้นสุด';
+    renderOrders();
+    return;
+  }
+  const endExclusive = new Date(end);
+  endExclusive.setDate(endExclusive.getDate() + 1);
+  salesReport = {from, to, rows:[], loading:true};
+  salesReportError = '';
+  renderOrders();
+  try {
+    const rows = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const {data, error} = await supabaseClient
+        .from('market_orders')
+        .select('created_at,subtotal,discount,delivery_fee,final_total,status')
+        .gte('created_at', start.toISOString())
+        .lt('created_at', endExclusive.toISOString())
+        .eq('status', 'delivered')
+        .order('created_at', {ascending:true})
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (offset >= 100000 && data && data.length) throw new Error('ข้อมูลในช่วงวันที่มีจำนวนมากเกินกว่าจะโหลดรายงานได้');
+      if (!data || data.length < pageSize) break;
+    }
+    salesReport = {from, to, rows};
+  } catch(error) {
+    salesReportError = error.message || String(error);
+    throw error;
+  } finally {
+    if (adminMode && $('orders').classList.contains('active') && adminView === 'reports') renderOrders();
+  }
+}
+
+async function markStoreNotificationRead(notificationId) {
+  try {
+    const wasUnread = storeNotifications.some(item => item.id === notificationId && !item.read_at);
+    const {error} = await supabaseClient
+      .from('market_store_notifications')
+      .update({read_at:new Date().toISOString()})
+      .eq('id', notificationId);
+    if (error) throw error;
+    storeNotifications = storeNotifications.map(item =>
+      item.id === notificationId ? {...item, read_at:new Date().toISOString()} : item
+    );
+    if (wasUnread) unreadNotificationCount = Math.max(0, unreadNotificationCount - 1);
+    renderOrders();
+  } catch(error) {
+    reportBackendError('อัปเดตการแจ้งเตือนไม่สำเร็จ', error);
+  }
+}
+
+async function markAllStoreNotificationsRead() {
+  try {
+    const readAt = new Date().toISOString();
+    const {error} = await supabaseClient
+      .from('market_store_notifications')
+      .update({read_at:readAt})
+      .is('read_at', null);
+    if (error) throw error;
+    storeNotifications = storeNotifications.map(item => item.read_at ? item : {...item, read_at:readAt});
+    unreadNotificationCount = 0;
+    renderOrders();
+  } catch(error) {
+    reportBackendError('ทำเครื่องหมายแจ้งเตือนไม่สำเร็จ', error);
+  }
+}
+
+function renderMemberRows() {
+  const filtered = memberProfiles.filter(profile =>
+    `${profile.display_name || ''} ${profile.phone || ''} ${profile.id}`.toLowerCase().includes(memberQuery.toLowerCase())
+  );
+  return filtered.length ? filtered.map(profile => `
+    <tr>
+      <td>${esc(profile.display_name || 'ไม่ระบุชื่อ')}<br><small>${esc(profile.id.slice(0,8))}…</small></td>
+      <td>${esc(profile.phone || '—')}</td>
+      <td><strong>${Number(profile.points) || 0}</strong></td>
+      <td>${formatDateTime(profile.created_at)}</td>
+    </tr>`).join('') : '<tr><td colspan="4" class="history-empty">ไม่พบสมาชิก</td></tr>';
+}
+
+function renderAdminMembers() {
+  return `
+    <section class="panel history-panel">
+      <h2>สมาชิกและคะแนนสะสม (${memberProfiles.length})</h2>
+      <div class="admin-toolbar"><input value="${esc(memberQuery)}" placeholder="ค้นหาชื่อ เบอร์โทร หรือรหัสสมาชิก" oninput="memberQuery=this.value;document.getElementById('memberRows').innerHTML=renderMemberRows()"></div>
+      <table class="history-table">
+        <thead><tr><th>สมาชิก</th><th>เบอร์โทรศัพท์</th><th>คะแนน</th><th>สมัครเมื่อ</th></tr></thead>
+        <tbody id="memberRows">${renderMemberRows()}</tbody>
+      </table>
+    </section>`;
+}
+
+function renderSalesReportBuckets() {
+  if (!salesReport) return [];
+  const start = new Date(`${salesReport.from}T00:00:00`);
+  const end = new Date(`${salesReport.to}T00:00:00`);
+  const dayCount = Math.floor((end - start) / 86400000) + 1;
+  if (!Number.isFinite(dayCount) || dayCount < 1 || dayCount > 366) return [];
+  const monthly = dayCount > 62;
+  const buckets = new Map();
+  for (let date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+    const day = localDateKey(date);
+    const key = monthly ? day.slice(0,7) : day;
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        key,
+        label:monthly
+          ? date.toLocaleDateString('th-TH', {month:'short',year:'2-digit'})
+          : date.toLocaleDateString('th-TH', {day:'numeric',month:'short'}),
+        total:0,
+        count:0
+      });
+    }
+  }
+  (salesReport.rows || []).forEach(row => {
+    const day = localDateKey(new Date(row.created_at));
+    const key = monthly ? day.slice(0,7) : day;
+    const bucket = buckets.get(key);
+    if (!bucket) return;
+    const total = row.final_total != null
+      ? Number(row.final_total)
+      : Math.max(0, Number(row.subtotal) - Number(row.discount)) + Number(row.delivery_fee);
+    bucket.total += total;
+    bucket.count += 1;
+  });
+  return [...buckets.values()];
+}
+
+function renderAdminReports() {
+  const defaults = defaultSalesReportRange();
+  const from = salesReport?.from || defaults.from;
+  const to = salesReport?.to || defaults.to;
+  const rows = salesReport?.rows || [];
+  const reportDayCount = salesReport
+    ? Math.floor((new Date(`${salesReport.to}T00:00:00`) - new Date(`${salesReport.from}T00:00:00`)) / 86400000) + 1
+    : 0;
+  const total = rows.reduce((sum,row) => sum + (row.final_total != null
+    ? Number(row.final_total)
+    : Math.max(0, Number(row.subtotal) - Number(row.discount)) + Number(row.delivery_fee)), 0);
+  const buckets = renderSalesReportBuckets();
+  const max = Math.max(...buckets.map(bucket => bucket.total), 0);
+  return `
+    <section class="panel sales-report-panel">
+      <h2>รายงานยอดขาย</h2>
+      <div class="admin-toolbar sales-report-filter">
+        <label>ตั้งแต่ <input id="reportFrom" type="date" value="${esc(from)}"></label>
+        <label>ถึง <input id="reportTo" type="date" value="${esc(to)}"></label>
+        <button type="button" onclick="loadAdminSalesReport().catch(error=>reportBackendError('โหลดรายงานยอดขายไม่สำเร็จ',error))">แสดงรายงาน</button>
+      </div>
+      ${salesReportError ? `<p class="report-error" role="alert">${esc(salesReportError)}</p>` : ''}
+      ${salesReport?.loading ? '<p role="status">กำลังโหลดรายงาน…</p>' : ''}
+      <div class="report-grid">
+        <div class="report-card">ยอดขายสุทธิ<strong>${money(total)}</strong></div>
+        <div class="report-card">จำนวนออเดอร์<strong>${rows.length}</strong></div>
+        <div class="report-card">เฉลี่ยต่อออเดอร์<strong>${money(rows.length ? total / rows.length : 0)}</strong></div>
+      </div>
+      ${buckets.length ? `
+        <div class="sales-chart" role="img" aria-label="กราฟยอดขายตามช่วงวันที่">
+          ${buckets.map(bucket => {
+            const height = max ? Math.max(3, bucket.total / max * 100) : 0;
+            return `<div class="sales-chart-column" title="${esc(bucket.label)}: ${esc(money(bucket.total))}">
+              <span class="sales-chart-value">${esc(money(bucket.total))}</span>
+              <span class="sales-chart-bar" style="height:${height}%"></span>
+              <span class="sales-chart-label">${esc(bucket.label)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+        <p class="note">${reportDayCount > 62 ? 'แสดงยอดรวมรายเดือน' : 'แสดงยอดรวมรายวัน'} • นับเฉพาะออเดอร์ที่ส่งสำเร็จ</p>
+      ` : '<p class="history-empty">ไม่มีออเดอร์ในช่วงวันที่นี้</p>'}
+    </section>`;
+}
+
+function renderAdminNotifications() {
+  const unread = unreadNotificationCount;
+  return `
+    <section class="panel history-panel">
+      <div class="admin-heading"><h2>การแจ้งเตือนร้าน (${unread} ยังไม่อ่าน)</h2>
+        ${unread ? '<button type="button" onclick="markAllStoreNotificationsRead()">อ่านทั้งหมดแล้ว</button>' : ''}
+      </div>
+      ${notificationLoadError ? `<p class="report-error" role="alert">${esc(notificationLoadError)}</p>` : ''}
+      ${storeNotifications.length ? `<div class="store-notification-list">${storeNotifications.map(item => `
+        <article class="store-notification ${item.read_at ? 'read' : 'unread'}">
+          <div><strong>${esc(item.message)}</strong><small>${formatDateTime(item.created_at)}</small></div>
+          ${item.related_order_id ? `<button type="button" onclick="setAdminView('dashboard')">เปิดคำสั่งซื้อ #${item.related_order_id}</button>` : ''}
+          ${!item.read_at ? `<button class="secondary" type="button" onclick="markStoreNotificationRead(${item.id})">อ่านแล้ว</button>` : ''}
+        </article>`).join('')}</div>` : '<p class="history-empty">ยังไม่มีการแจ้งเตือน</p>'}
+    </section>`;
+}
+
+function renderAdminContact() {
+  const contact = storeContact || {phone:'',email:'',address:'',hours:''};
+  return `
+    <section class="panel contact-admin-panel">
+      <h2>ข้อมูลติดต่อที่แสดงให้ลูกค้า</h2>
+      <div class="contact-admin-grid">
+        <label>โทรศัพท์ร้าน<input id="storeContactPhone" type="tel" maxlength="30" value="${esc(contact.phone || '')}"></label>
+        <label>อีเมลร้าน<input id="storeContactEmail" type="email" maxlength="254" value="${esc(contact.email || '')}"></label>
+        <label>ที่อยู่ร้าน<textarea id="storeContactAddress" maxlength="500">${esc(contact.address || '')}</textarea></label>
+        <label>เวลาทำการ<input id="storeContactHours" maxlength="160" value="${esc(contact.hours || '')}"></label>
+      </div>
+      <button type="button" onclick="saveStoreContact()">บันทึกข้อมูลร้าน</button>
+    </section>
+    <section class="panel history-panel">
+      <h2>ข้อความจากลูกค้า (${contactMessages.length})</h2>
+      ${contactMessages.length ? `<div class="contact-message-list">${contactMessages.map(message => `
+        <article class="contact-message-card ${message.resolved_at ? 'resolved' : ''}">
+          <div class="admin-heading"><strong>${esc(message.name)} • ${esc(message.email)}${message.phone ? ' • ' + esc(message.phone) : ''}</strong>
+            <small>${formatDateTime(message.created_at)}</small></div>
+          <p>${esc(message.message)}</p>
+          <div class="order-actions"><span>${message.resolved_at ? 'จัดการแล้ว' : 'รอติดตาม'}</span>
+            <button type="button" class="${message.resolved_at ? 'secondary' : ''}" onclick="setContactMessageResolved(${message.id},${message.resolved_at ? 'false' : 'true'})">${message.resolved_at ? 'เปิดติดตามอีกครั้ง' : 'ทำเครื่องหมายว่าจัดการแล้ว'}</button>
+          </div>
+        </article>`).join('')}</div>` : '<p class="history-empty">ยังไม่มีข้อความจากลูกค้า</p>'}
+    </section>`;
+}
+
+function renderProducts() {
+  const selectableProducts = shopProductIds
+    ? products.filter(p => shopProductIds.includes(p.id) && p.active !== false)
+    : products.filter(p => p.active !== false);
+  const shopCategories = shopProductIds
+    ? ['ทั้งหมด', ...CATS.slice(1).filter(category => selectableProducts.some(p => p.cat === category))]
+    : CATS;
+  const categoryMarkup = shopCategories.map(c =>
+    `<button class="category-chip ${c === cat ? 'active' : ''}" onclick="cat='${c}';renderProducts()">${c === 'ไก่' ? 'ไก่สด' : c}</button>`).join('');
+  const categoryNav = $('cats');
+  if (categoryNav) categoryNav.innerHTML = categoryMarkup;
+  const list = products.filter(p => p.active !== false &&
+  (cat === 'ทั้งหมด' || p.cat === cat) && (!q || (p.name + ',' + p.kw + ',' + p.cat).includes(q)));
+  const shopList = shopProductIds ? list.filter(p => shopProductIds.includes(p.id)) : list;
+  const productsMarkup = productList => productList.length ? productList.map(p => `
+    <article class="product">
+      <button class="favorite-button ${isFavorite(p.id) ? 'active' : ''}" onclick="toggleFavorite(${p.id})" aria-label="${isFavorite(p.id) ? 'นำออกจากรายการโปรด' : 'เพิ่มในรายการโปรด'} ${esc(p.name)}">${isFavorite(p.id) ? '♥' : '♡'}</button>
+      <button class="product-image-button" onclick="viewProduct(${p.id})" aria-label="ดูรายละเอียด ${esc(p.name)}">
+        ${pic(p)}
+      </button>
+      <h3>${esc(p.name)}</h3>
+      <div class="product-card-footer">
+        <p>฿ ${p.price} / ${esc(p.unit)}</p>
+        <button class="product-add-button" ${p.stock <= 0 || isProductExpired(p) ? 'disabled' : ''} onclick="addToCartFromProducts(${p.id})" aria-label="เพิ่ม ${esc(p.name)} ลงตะกร้า">+</button>
+      </div>
+    </article>`).join('') : '<p class="empty-products">ไม่พบสินค้าที่ค้นหา ลองคำอื่นดูนะครับ</p>';
+  const bestSellers = list.filter(p => BEST_SELLER_IDS.includes(p.id));
+  $('bestSellers').innerHTML = productsMarkup(bestSellers);
+  $('bestSellersSection').hidden = bestSellers.length === 0;
+  $('homeNoProducts').hidden = list.length > 0;
+  $('products').innerHTML = productsMarkup(shopList);
+  updateFavoriteCount();
+}
+
+function isFavorite(id) {
+  return favorites.includes(Number(id));
+}
+
+function updateFavoriteCount() {
+  const count = $('favoriteCount');
+  if (count) count.textContent = favorites.length;
+}
+
+function saveFavorites() {
+  try {
+    localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
+  } catch(error) {
+    console.error('Could not save favorites', error);
+  }
+  updateFavoriteCount();
+}
+
+function toggleFavorite(id) {
+  id = Number(id);
+  const product = byId(id);
+  if (!product) return;
+  if (isFavorite(id)) {
+    favorites = favorites.filter(favoriteId => favoriteId !== id);
+    toast(`นำ ${product.name} ออกจากรายการโปรดแล้ว`);
+  } else {
+    favorites.push(id);
+    toast(`บันทึก ${product.name} ในรายการโปรดแล้ว`);
+  }
+  saveFavorites();
+  renderProducts();
+  renderFavorites();
+  updateDetailFavoriteButton();
+}
+
+function renderFavorites() {
+  const favoriteProducts = favorites
+    .map(id => byId(id))
+    .filter(p => p && p.active !== false);
+  $('favoriteEmpty').hidden = favoriteProducts.length > 0;
+  $('favoriteProducts').innerHTML = favoriteProducts.length ? favoriteProducts.map(p => `
+    <article class="product">
+      <button class="favorite-button active" onclick="toggleFavorite(${p.id})" aria-label="นำออกจากรายการโปรด ${esc(p.name)}">♥</button>
+      <button class="product-image-button" onclick="viewProduct(${p.id})" aria-label="ดูรายละเอียด ${esc(p.name)}">
+        ${pic(p)}
+      </button>
+      <h3>${esc(p.name)}</h3>
+      <div class="product-card-footer">
+        <p>฿ ${p.price} / ${esc(p.unit)}</p>
+        <button class="product-add-button" ${p.stock <= 0 || isProductExpired(p) ? 'disabled' : ''} onclick="addToCartFromProducts(${p.id})" aria-label="เพิ่ม ${esc(p.name)} ลงตะกร้า">+</button>
+      </div>
+    </article>`).join('') : '';
+}
+
+function setSearchQuery(value) {
+  q = value.trim();
+  ['homeSearch','search'].forEach(id => {
+    const input = $(id);
+    if (input && input.value !== value) input.value = value;
+  });
+  renderProducts();
+}
+
+function viewProduct(id) {
+  selected = id; const p = byId(id);
+  $('detailPic').innerHTML = pic(p);
+  $('detailPic').querySelector('img,.emo').style.maxWidth = '250px';
+  $('detailName').textContent = p.name;
+  $('detailPrice').textContent = `${p.price} บาท/${p.unit}`;
+  $('detailDesc').textContent = p.desc + ` (เหลือ ${p.stock} ${p.unit})`;
+  $('detailNote').textContent = isProductExpired(p) ? 'สินค้าหมดอายุ ไม่สามารถสั่งซื้อได้'
+    : (p.w ? 'สั่งแบบประมาณ ราคาจริงคิดตามน้ำหนักที่ชั่งจริง' : '');
+  updateDetailFavoriteButton();
+  showPage('detail');
+}
+
+function updateDetailFavoriteButton() {
+  const button = $('detailFavoriteButton');
+  if (!button) return;
+  const active = isFavorite(selected);
+  button.classList.toggle('active', active);
+  button.textContent = active ? '♥ ในรายการโปรด' : '♡ เพิ่มรายการโปรด';
+}
+
+function addToCart(id, n) {
+  const p = byId(id); n = n || step(p);
+  if (!p || p.active === false || isProductExpired(p)) {
+    toast('สินค้านี้ไม่พร้อมจำหน่าย');
+    return false;
+  }
+  const it = cart.find(i => i.id === id);
+  const want = r2((it ? it.qty : 0) + n);
+  if (want > p.stock) { toast(`${p.name} เหลือ ${p.stock} ${p.unit}`); return false; }
+  if (it) it.qty = want; else cart.push({id, qty:n});
+  updateCount(); toast(`เพิ่ม ${p.name} แล้ว`); return true;
+}
+
+function addToCartFromProducts(id) {
+  if (addToCart(id)) renderProducts();
+}
+
+function changeProductQty(id, dir) {
+  const p = byId(id);
+  const it = cart.find(i => i.id === id);
+  if (!it) return;
+  const next = r2(it.qty + dir * step(p));
+  if (next > p.stock) return toast(`${p.name} เหลือ ${p.stock} ${p.unit}`);
+  if (next <= 0) {
+    cart = cart.filter(i => i.id !== id);
+  } else {
+    it.qty = next;
+  }
+  updateCount();
+  renderProducts();
+  if ($('cart').classList.contains('active')) renderCart();
+}
+
+function removeProductFromCart(id) {
+  const p = byId(id);
+  cart = cart.filter(i => i.id !== id);
+  updateCount();
+  renderProducts();
+  if ($('cart').classList.contains('active')) renderCart();
+  toast(`ลบ ${p.name} จากตะกร้าแล้ว`);
+}
+
+function updateCount() {
+  const totalCount = cart.length;
+  const accountCartCount = $('accountCartCount');
+  if (accountCartCount) accountCartCount.textContent = totalCount;
+  $('cartCount').textContent = totalCount;
+  $('bottomCartCount').textContent = totalCount;
+  $('bottomCartCount').hidden = totalCount === 0;
+  $('bottomCartButton').setAttribute('aria-label',
+    totalCount ? `ตะกร้า มีสินค้า ${totalCount} รายการ` : 'ตะกร้า');
+  const fc = $('floatingCart');
+  if (cart.length > 0) {
+    fc.classList.add('show');
+    $('floatCount').textContent = totalCount;
+  } else {
+    fc.classList.remove('show');
+    $('floatCount').textContent = '0';
+  }
+}
+
+const total = () => cart.reduce((s,i) => s + byId(i.id).price * i.qty, 0);
+function changeQty(id, dir) {
+const it = cart.find(i => i.id === id), 
+      p = byId(id);
+const next = r2(it.qty + dir * step(p));
+      if (next > p.stock) return toast(`${p.name} เหลือ ${p.stock} ${p.unit}`);
+      it.qty = next;
+      if (it.qty <= 0) cart = cart.filter(i => i.id !== id);
+  updateCount(); 
+  renderProducts();
+  renderCart();
+}
+
+function removeItem(id) { cart = cart.filter(i => i.id !== id); updateCount(); 
+  renderProducts();
+  renderCart(); 
+}
+
+function renderCart() {
+  $('cartItems').innerHTML = cart.length ? cart.map(i => {
+    const p = byId(i.id);
+    return `<article class="cart-item">
+      <div class="cart-item-product">
+        <div class="cart-item-image">${pic(p)}</div>
+        <div><h3>${esc(p.name)}</h3><span>${money(p.price)}/${esc(p.unit)}</span></div>
+      </div>
+      <div class="cart-item-controls">
+        <button class="quantity-button" onclick="changeQty(${p.id},-1)" aria-label="ลดจำนวน ${esc(p.name)}">−</button>
+        <strong>${esc(qtyText(p,i.qty))}</strong>
+        <button class="quantity-button" onclick="changeQty(${p.id},1)" aria-label="เพิ่มจำนวน ${esc(p.name)}">+</button>
+      </div>
+    </article>`;
+  }).join('') : '<p>ยังไม่มีสินค้าในตะกร้า</p>';
+  const est = cart.some(i => byId(i.id).w);
+  const subtotal = total();
+  const discount = couponDiscount(activeCouponCode, subtotal);
+  const deliveryZone = getDeliveryZone($('customerPostalCode')?.value);
+  const deliveryFee = deliveryZone ? deliveryZone.fee : 0;
+  $('cartSubtotal').textContent = `฿ ${subtotal.toLocaleString('th-TH')}`;
+  $('cartDelivery').textContent = deliveryZone
+    ? money(deliveryFee)
+    : (!deliveryZonesReady
+      ? 'โหลดโซนจัดส่งไม่สำเร็จ'
+      : (deliveryZones.length ? 'คำนวณเมื่อระบุรหัสไปรษณีย์' : 'ยังไม่ได้กำหนดโซนจัดส่ง'));
+  $('cartDiscount').textContent = `− ฿ ${discount.toLocaleString('th-TH')}`;
+  $('cartTotal').innerHTML = `<span>${est ? 'ยอดประมาณ' : 'รวมทั้งหมด'}</span><strong>฿ ${(subtotal + deliveryFee - discount).toLocaleString('th-TH')}</strong>`;
+  $('cartPointsMessage').textContent = currentUser
+    ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม`
+    : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
+  $('cartCouponMessage').textContent = activeCouponCode ? `ใช้คูปอง ${activeCouponCode} แล้ว` : '';
+  $('cartNote').textContent = est ? '* สินค้าขายตามน้ำหนัก ราคาจริงคิดหลังชั่ง อาจเพิ่มหรือลดเล็กน้อย' : '';
+}
+
+function getDeliveryZone(postalCode) {
+  const value = String(postalCode || '').trim();
+  if (!/^[0-9]{5}$/.test(value)) return null;
+  return deliveryZones.find(zone => zone.active && zone.postalCodes.includes(value)) || null;
+}
+
+function getUserPoints(userId = currentUser && currentUser.id) {
+  return currentUser && currentUser.id === userId ? Number(currentUser.points) || 0 : 0;
+}
+
+function findPromotion(code) {
+  const today = localDateKey(new Date());
+  return promotions.find(p => p.code === code && p.active &&
+    (!p.validFrom || p.validFrom <= today) && (!p.validUntil || p.validUntil >= today));
+}
+
+function couponDiscount(code, subtotal) {
+  const promotion = findPromotion(code);
+  if (!promotion || subtotal < (Number(promotion.minSubtotal) || 0)) return 0;
+  const discount = promotion.kind === 'percent'
+    ? subtotal * Number(promotion.value) / 100
+    : Number(promotion.value);
+  return r2(Math.min(subtotal, Math.max(0, discount)));
+}
+
+function applyCoupon() {
+  const onCart = $('cart').classList.contains('active');
+  const input = $(onCart ? 'cartCouponCode' : 'couponCode');
+  const code = input.value.trim().toUpperCase();
+  const promotion = findPromotion(code);
+  if (!promotion) {
+    activeCouponCode = '';
+    const message = 'ไม่พบคูปอง หรือคูปองหมดอายุ/ปิดใช้งาน';
+    if (onCart) {
+      renderCart();
+      $('cartCouponMessage').textContent = message;
+    } else {
+      renderCheckout();
+      $('couponMessage').textContent = message;
+    }
+    return;
+  }
+  if (total() < (Number(promotion.minSubtotal) || 0)) {
+    activeCouponCode = '';
+    const message = `ยอดสินค้าไม่ถึงขั้นต่ำ ${money(Number(promotion.minSubtotal))}`;
+    if (onCart) {
+      renderCart();
+      $('cartCouponMessage').textContent = message;
+    } else {
+      renderCheckout();
+      $('couponMessage').textContent = message;
+    }
+    return;
+  }
+  activeCouponCode = code;
+  $('couponCode').value = code;
+  $('cartCouponCode').value = code;
+  if (onCart) {
+    renderCart();
+  } else {
+    renderCheckout();
+    $('couponMessage').textContent = `ใช้คูปอง ${code} แล้ว`;
+  }
+}
+
+function renderCheckout() {
+  if (activeCouponCode && !$('couponCode').value) $('couponCode').value = activeCouponCode;
+  if (savedAddress) {
+    if (!$('customerName').value) $('customerName').value = savedAddress.name || '';
+    if (!$('customerPhone').value) $('customerPhone').value = savedAddress.phone || '';
+    if (!$('customerPostalCode').value) $('customerPostalCode').value = savedAddress.postalCode || '';
+    if (!$('customerAddress').value) $('customerAddress').value = savedAddress.address || '';
+  }
+  $('checkoutItems').innerHTML = cart.map(i => {
+    const p = byId(i.id);
+    return `<div class="checkout-summary-row">
+      <span>${esc(p.name)} × ${qtyText(p,i.qty)}</span>
+      <span>${money(p.price * i.qty)}</span>
+    </div>`;
+  }).join('') || `<div class="checkout-empty-state">
+    <span aria-hidden="true">🧺</span>
+    <strong>ยังไม่มีสินค้าในตะกร้า</strong>
+    <small>เลือกสินค้าแล้วกลับมาสั่งซื้อได้เลย</small>
+  </div>`;
+  $('checkoutSubtotal').innerHTML = `<span>ค่าสินค้า</span><span>${money(total())}</span>`;
+  const postalCode = $('customerPostalCode').value.trim();
+  const deliveryZone = getDeliveryZone(postalCode);
+  const deliveryFee = deliveryZone ? deliveryZone.fee : 0;
+  const discount = couponDiscount(activeCouponCode, total());
+  $('checkoutDiscount').innerHTML = discount
+    ? `<span>ส่วนลดคูปอง (${esc(activeCouponCode)})</span><span>−${money(discount)}</span>`
+    : '';
+  $('couponMessage').textContent = activeCouponCode && discount
+    ? `ใช้คูปอง ${activeCouponCode} แล้ว`
+    : (activeCouponCode ? 'คูปองนี้ใช้ไม่ได้กับยอดปัจจุบัน' : '');
+  $('pointsMessage').textContent = currentUser
+    ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ`
+    : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
+  $('deliveryFeeText').textContent = !deliveryZonesReady
+    ? 'โหลดข้อมูลโซนจัดส่งไม่สำเร็จ กรุณาลองใหม่ภายหลัง'
+    : (!deliveryZones.length
+      ? 'ร้านยังไม่ได้กำหนดโซนจัดส่ง กรุณาติดต่อร้าน'
+    : (!/^[0-9]{5}$/.test(postalCode)
+      ? 'กรอกรหัสไปรษณีย์ 5 หลักเพื่อคำนวณค่าจัดส่ง'
+      : (deliveryZone
+        ? `โซน ${deliveryZone.name} · ค่าจัดส่ง ${money(deliveryFee)}`
+        : `ยังไม่รองรับการจัดส่งไปยังรหัสไปรษณีย์ ${postalCode}`)));
+  $('checkoutDelivery').innerHTML = deliveryZone
+    ? `<span>ค่าจัดส่งโซน ${esc(deliveryZone.name)} (${esc(postalCode)})</span><span>${money(deliveryFee)}</span>`
+    : `<span>ค่าจัดส่ง</span><span>${!deliveryZonesReady ? 'โหลดข้อมูลไม่สำเร็จ' : (deliveryZones.length ? 'ระบุรหัสไปรษณีย์' : 'ยังไม่ได้กำหนดโซน')}</span>`;
+  $('checkoutTotal').innerHTML = `<span>ยอดรวม</span><span>${money(r2(total() + deliveryFee - discount))}</span>`;
+}
+
+const formatDateTime = v => v ? new Date(v).toLocaleString('th-TH', {
+  year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'
+}) : '-';
+
+function orderEta(o) {
+  if (!o.etaMinutes || !o.etaStart || !['confirmed','preparing','weighed','delivering'].includes(o.status)) return '';
+  const elapsed = Math.floor((Date.now() - new Date(o.etaStart).getTime()) / 60000);
+  const remaining = Math.max(0, Number(o.etaMinutes) - elapsed);
+  if (o.status === 'delivering') return remaining > 0 ? `รถกำลังจัดส่ง ประมาณอีก ${remaining} นาที` : 'กำลังถึงที่หมาย';
+  return `ประมาณอีก ${remaining} นาที`;
+}
+
+function logActivity(type, detail, orderId) {
+  activityLog.unshift({
+    id: Date.now() + Math.floor(Math.random()*1000),
+    time: new Date().toISOString(),
+    type,
+    detail,
+    orderId: orderId || null
+  });
+  if (activityLog.length > 500) activityLog = activityLog.slice(0, 500);
+}
+
+async function saveAddress() {
+  const name = $('customerName').value.trim();
+  const phone = $('customerPhone').value.replace(/\D/g, '');
+  const address = $('customerAddress').value.trim();
+  const postalCode = $('customerPostalCode').value.trim();
+  if (!name || !phone || !address || !postalCode) return toast('กรุณากรอกชื่อ เบอร์โทร ที่อยู่ และรหัสไปรษณีย์ก่อนบันทึก');
+  if (!/^0[0-9]{9}$/.test(phone)) return toast('กรุณากรอกเบอร์โทรศัพท์ 10 หลัก');
+  if (!/^[0-9]{5}$/.test(postalCode)) return toast('รหัสไปรษณีย์ต้องมี 5 หลัก');
+  if (!currentUser) return toast('กรุณาเข้าสู่ระบบก่อนบันทึกที่อยู่');
+  try {
+    const {error} = await supabaseClient.from('market_profiles').upsert({
+      id:currentUser.id,
+      display_name:name,
+      phone,
+      shipping_address:address,
+      shipping_postal_code:postalCode
+    }, {onConflict:'id'});
+    if (error) throw error;
+  } catch(error) {
+    return reportBackendError('บันทึกที่อยู่ไม่สำเร็จ', error);
+  }
+  currentUser.name = name;
+  savedAddress = {name, phone, address, postalCode};
+  updateAccountButton();
+  toast('บันทึกที่อยู่สำหรับครั้งถัดไปแล้ว');
+}
+
+function useSavedAddress() {
+  if (!savedAddress) return toast('ยังไม่มีที่อยู่ที่บันทึกไว้');
+  $('customerName').value = savedAddress.name || '';
+  $('customerPhone').value = savedAddress.phone || '';
+  $('customerPostalCode').value = savedAddress.postalCode || '';
+  $('customerAddress').value = savedAddress.address || '';
+  renderCheckout();
+  toast('ใช้ที่อยู่ที่บันทึกไว้แล้ว');
+}
+
+function selectPayment(radio) {
+  document.querySelectorAll('.payment-option').forEach(option => option.classList.remove('selected'));
+  radio.closest('.payment-option').classList.add('selected');
+  $('promptpayBox').classList.toggle('show', radio.value === 'PromptPay');
+}
+
+async function confirmOrder() {
+  if (!currentUser) {
+    openAuth();
+    return toast('กรุณาเข้าสู่ระบบก่อนยืนยันสั่งซื้อ');
+  }
+  if (!databaseReady) return toast('ฐานข้อมูลยังไม่พร้อม กรุณาลองใหม่ภายหลัง');
+  if (!deliveryZonesReady) return toast('ยังโหลดข้อมูลโซนจัดส่งไม่ได้ กรุณาลองใหม่ภายหลัง');
+  const name = $('customerName').value.trim();
+  const phone = $('customerPhone').value.replace(/\D/g, '');
+  const address = $('customerAddress').value.trim();
+  const postalCode = $('customerPostalCode').value.trim();
+  const deliveryZone = getDeliveryZone(postalCode);
+  const payment = document.querySelector('input[name="payment"]:checked');
+  const discount = couponDiscount(activeCouponCode, total());
+    if (!cart.length) return toast('กรุณาเลือกสินค้าก่อน');
+    if (!name || !phone || !address || !postalCode) return toast('กรุณากรอกชื่อ เบอร์โทร ที่อยู่ และรหัสไปรษณีย์');
+    if (!/^0[0-9]{9}$/.test(phone)) return toast('กรุณากรอกเบอร์โทรศัพท์ 10 หลัก');
+  if (!/^[0-9]{5}$/.test(postalCode)) return toast('รหัสไปรษณีย์ต้องมี 5 หลัก');
+  if (!deliveryZone) return toast(deliveryZones.length
+    ? 'ร้านไม่รองรับการจัดส่งไปยังรหัสไปรษณีย์นี้'
+    : 'ร้านยังไม่ได้กำหนดโซนจัดส่ง');
+  if (cart.some(i => !byId(i.id) || byId(i.id).stock < i.qty || isProductExpired(byId(i.id)))) {
+    return toast('มีสินค้าหมดหรือหมดอายุในตะกร้า กรุณาตรวจสอบสินค้าอีกครั้ง');
+  }
+  let orderId;
+  try {
+    const {data, error} = await supabaseClient.rpc('market_create_order', {
+      p_customer_name:name,
+      p_customer_phone:phone,
+      p_shipping_address:address,
+      p_delivery_slot:$('slot').value,
+      p_substitution_policy:$('sub').value,
+      p_chicken_prep:cart.some(i => byId(i.id).cat === 'ไก่') ? $('chickenPrep').value : '',
+      p_payment_method:payment ? payment.value : 'เก็บเงินปลายทาง',
+      p_delivery_postal_code:postalCode,
+      p_note:$('note').value.trim(),
+      p_coupon_code:discount ? activeCouponCode : null,
+      p_items:cart.map(i => ({product_id:i.id, quantity:i.qty}))
+    });
+    if (error) throw error;
+    orderId = data;
+  } catch(error) {
+    return reportBackendError('สร้างออเดอร์ไม่สำเร็จ', error);
+  }
+  try {
+    const {error:profileError} = await supabaseClient.from('market_profiles').upsert({
+      id:currentUser.id,
+      display_name:name,
+      phone,
+      shipping_address:address,
+      shipping_postal_code:postalCode
+    }, {onConflict:'id'});
+    if (profileError) reportBackendError('บันทึกข้อมูลจัดส่งในโปรไฟล์ไม่สำเร็จ', profileError);
+  } catch(error) {
+    reportBackendError('บันทึกข้อมูลจัดส่งในโปรไฟล์ไม่สำเร็จ', error);
+  }
+  currentUser.name = name;
+  updateAccountButton();
+  savedAddress = {name, phone, address, postalCode};
+  logActivity('สร้างออเดอร์', `ลูกค้า ${name} สั่งซื้อสำเร็จ`, orderId);
+  save();
+  cart = [];
+  activeCouponCode = '';
+  $('couponCode').value = '';
+  updateCount();
+  try {
+    await Promise.all([loadProductsFromDatabase(), loadOrdersFromDatabase()]);
+  } catch(error) {
+    reportBackendError('สร้างออเดอร์แล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ', error);
+  }
+  openOrders(false);
+  toast(`สร้างออเดอร์ #${orderId} สำเร็จ`);
+}
+
+function renderOrders() {
+  if (adminMode && (!currentUser || currentUser.role !== 'admin')) {
+    adminMode = false;
+    return openOrders(false);
+  }
+  $('ordersTitle').textContent = adminMode ? '🧑‍🍳 ระบบหลังร้าน' : '📦 ออเดอร์ของฉัน';
+
+  if (!adminMode) {
+    const myOrders = currentUser ? orders.filter(o => o.userId === currentUser.id) : [];
+    $('orderList').innerHTML = `<p>แต้มสะสม: ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ</p>` +
+    (myOrders.length ? myOrders.map(o => `
+    <div class="panel order">
+    <b>ออเดอร์ #${o.id}</b>
+    ${esc(o.name)} โทร ${esc(o.phone)}<br>
+    <small>${esc(o.address)} | ${esc(o.slot)} | ${esc(o.pay)} | ของหมด: ${o.sub === 'replace' ? 'แทนที่' : 'ตัดออก'}${o.chickenPrep ? ' | ไก่: ' + esc(o.chickenPrep) : ''}${o.couponCode ? ' | คูปอง ' + esc(o.couponCode) : ''}${o.note ? ' | ' + esc(o.note) : ''}</small>
+    ${o.items.map(i => `
+    <div>${esc(i.name)} ${i.actual != null ? i.actual : i.qty} ${i.unit} × ${i.price}${i.actual != null ? ' (ชั่งจริง)' : ''}</div>`).join('')}
+    <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
+    <div class="order-status">สถานะ: ${ST[o.status]}${orderEta(o) ? ' • ' + orderEta(o) : ''}</div>
+    </div>`).join('') : '<p>ยังไม่มีออเดอร์</p>');
+    return;
+  }
+
+  const active = orders.filter(o => o.status !== 'cancelled');
+  const revenue = active.reduce((sum,o) => sum + estimatedOrderRevenue(o), 0);
+  const todayKey = localDateKey(new Date());
+  const monthKey = todayKey.slice(0,7);
+  const todayRevenue = active.filter(o => o.createdAt && localDateKey(new Date(o.createdAt)) === todayKey)
+    .reduce((sum,o) => sum + estimatedOrderRevenue(o), 0);
+  const monthRevenue = active.filter(o => o.createdAt && localDateKey(new Date(o.createdAt)).slice(0,7) === monthKey)
+    .reduce((sum,o) => sum + estimatedOrderRevenue(o), 0);
+  const productSales = {};
+  active.forEach(o => o.items.forEach(i => {
+    productSales[i.name] = (productSales[i.name] || 0) + (i.actual != null ? i.actual : i.qty);
+  }));
+  const bestSeller = Object.entries(productSales).sort((a,b) => b[1] - a[1])[0];
+  const preparing = orders.filter(o => ['pending','confirmed','preparing','weighed'].includes(o.status)).length;
+  const lowStock = products.filter(p => p.stock <= 5).length;
+  const statusOptions = ['ทั้งหมด', ...Object.keys(ST).map(s => ST[s])];
+  const filtered = orders.filter(o => {
+    const statusLabel = ST[o.status];
+    const haystack = `${o.id} ${o.name} ${o.phone} ${o.address} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
+    return (orderFilter === 'ทั้งหมด' || statusLabel === orderFilter) &&
+      (!orderQuery || haystack.includes(orderQuery.toLowerCase()));
+  });
+
+  $('orderList').innerHTML = `
+    <div class="admin-shell">
+      <div class="admin-heading">
+        <h2>ภาพรวมร้านค้า</h2>
+        <button onclick="showPage('shop')">ดูหน้าร้าน</button>
+      </div>
+      <div class="admin-tabs">
+        <button class="${adminView === 'dashboard' ? '' : 'secondary'}" onclick="setAdminView('dashboard')">📊 ภาพรวมและจัดการ</button>
+        <button class="${adminView === 'history' ? '' : 'secondary'}" onclick="setAdminView('history')">🕘 ประวัติรายการทั้งหมด</button>
+        <button class="${adminView === 'members' ? '' : 'secondary'}" onclick="setAdminView('members')">👥 สมาชิก</button>
+        <button class="${adminView === 'reports' ? '' : 'secondary'}" onclick="setAdminView('reports')">📈 รายงานยอดขาย</button>
+        <button class="${adminView === 'notifications' ? '' : 'secondary'}" onclick="setAdminView('notifications')">🔔 แจ้งเตือน <span class="notification-badge" data-notification-badge ${unreadNotificationCount ? '' : 'hidden'}>${unreadNotificationCount}</span></button>
+        <button class="${adminView === 'contact' ? '' : 'secondary'}" onclick="setAdminView('contact')">✉ ติดต่อร้าน</button>
+      </div>
+      ${adminView === 'history' ? renderAdminHistory()
+        : adminView === 'members' ? renderAdminMembers()
+        : adminView === 'reports' ? renderAdminReports()
+        : adminView === 'notifications' ? renderAdminNotifications()
+        : adminView === 'contact' ? renderAdminContact()
+        : `
+      <div class="admin-stats">
+        <div class="admin-stat"><span>ออเดอร์ทั้งหมด</span><strong>${orders.length}</strong></div>
+        <div class="admin-stat"><span>รอดำเนินการ</span><strong>${preparing}</strong></div>
+        <div class="admin-stat"><span>ยอดขายโดยประมาณ</span><strong>${money(revenue)}</strong></div>
+        <div class="admin-stat"><span>สินค้าสต็อกต่ำ</span><strong>${lowStock}</strong></div>
+      </div>
+      <div class="report-grid">
+        <div class="report-card">ยอดวันนี้<strong>${money(todayRevenue)}</strong></div>
+        <div class="report-card">ยอดเดือนนี้<strong>${money(monthRevenue)}</strong></div>
+        <div class="report-card">ขายดีสุด<strong>${bestSeller ? `${esc(bestSeller[0])} (${bestSeller[1]})` : 'ยังไม่มีข้อมูล'}</strong></div>
+      </div>
+      <div class="admin-toolbar">
+        <input id="orderSearch" value="${esc(orderQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ชื่อ ลูกค้า หรือสินค้า" oninput="orderQuery=this.value;renderOrders()">
+        <select onchange="orderFilter=this.value;renderOrders()">
+          ${statusOptions.map(s => `<option ${s === orderFilter ? 'selected' : ''}>${s}</option>`).join('')}
+        </select>
+      </div>
+      <div class="admin-order-grid">
+        ${filtered.length ? filtered.map(o => `
+          <div class="panel order">
+            <b>ออเดอร์ #${o.id}</b> • ${esc(o.name)} • ${esc(o.phone)}<br>
+            <small>${esc(o.address)} | ${esc(o.slot)} | ${esc(o.pay)}${o.chickenPrep ? ' | เตรียมไก่: ' + esc(o.chickenPrep) : ''}${o.couponCode ? ' | คูปอง: ' + esc(o.couponCode) : ''}</small>
+            ${o.items.map((i,k) => `
+              <div>${esc(i.name)} ${i.qty} ${i.unit} × ${i.price}` +
+              (i.w ? ` <span>ชั่งจริง</span> <input type="number" step="0.01" min="0" style="width:80px" value="${i.actual ?? ''}" onchange="setActual(${o.id},${k},this.value)"> ${i.unit}` :
+              (i.actual != null ? ` → ชั่งจริง ${i.actual} ${i.unit}` : '') ) + '</div>'
+            ).join('')}
+            <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
+            ${o.note ? `<small>หมายเหตุ: ${esc(o.note)}</small>` : ''}
+            <div class="order-actions">
+              <label>สถานะ:</label>
+              <select onchange="setStatus(${o.id},this.value)">
+                ${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${ST[s]}</option>`).join('')}
+              </select>
+              ${o.status === 'pending' ? `<button onclick="confirmAdminOrder(${o.id})">✅ ยืนยันออเดอร์</button>` : ''}
+              ${o.status !== 'cancelled' ? `<button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button>` : ''}
+            </div>
+            ${['confirmed','preparing','weighed','delivering'].includes(o.status) ? `
+              <div class="eta-control">
+                <label>เวลาประมาณ:</label>
+                <input id="eta${o.id}" type="number" min="1" max="240" value="${o.etaMinutes || (o.status === 'delivering' ? 25 : 30)}"> นาที
+                <button onclick="setEta(${o.id},$('eta${o.id}').value)">บันทึกเวลา</button>
+              </div>
+              <div class="order-status">${orderEta(o)}</div>
+            ` : ''}
+          </div>
+        `).join('') : '<p>ไม่พบออเดอร์ตามตัวกรอง</p>'}
+      </div>
+      <div class="panel stock-panel">
+        <h2>📦 จัดการสต็อกสินค้า</h2>
+        <div class="stock-grid">
+          ${products.map(p => `
+            <div class="stock-card ${p.stock <= 5 ? 'low' : ''}">
+              <strong>${esc(p.name)} ${p.active === false ? '(ซ่อน)' : ''}</strong>
+              <label>ชื่อ<input class="product-admin-input" id="productName${p.id}" value="${esc(p.name)}"></label>
+              <label>หมวด<select class="product-admin-input" id="productCat${p.id}">${CATS.slice(1).map(c => `<option ${p.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+              <label>ราคา<input class="product-admin-input" id="productPrice${p.id}" type="number" min="0" step="0.01" value="${p.price}"></label>
+              <label>หน่วย<input class="product-admin-input" id="productUnit${p.id}" value="${esc(p.unit)}"></label>
+              <label>สต็อก<input class="product-admin-input" id="stockInput${p.id}" type="number" min="0" step="${step(p)}" value="${p.stock}"></label>
+              <label>วันหมดอายุ<input class="product-admin-input" id="productExpiry${p.id}" type="date" value="${esc(p.expiryDate || '')}"></label>
+              <label>รูปสินค้า<input class="product-admin-input" id="productImage${p.id}" type="file" accept="image/jpeg,image/png,image/webp"></label>
+              <button onclick="saveProductAdmin(${p.id})">บันทึกสินค้า</button>
+              <button class="secondary" onclick="toggleProduct(${p.id})">${p.active === false ? 'แสดงสินค้า' : 'ซ่อนสินค้า'}</button>
+            </div>
+          `).join('')}
+        </div>
+        <h3>เพิ่มสินค้าใหม่</h3>
+        <div class="admin-toolbar">
+          <input id="newProductName" placeholder="ชื่อสินค้า">
+          <select id="newProductCat">${CATS.slice(1).map(c => `<option>${c}</option>`).join('')}</select>
+          <input id="newProductPrice" type="number" min="0" step="0.01" placeholder="ราคา">
+          <input id="newProductUnit" placeholder="หน่วย เช่น กก.">
+          <input id="newProductStock" type="number" min="0" step="0.01" placeholder="สต็อก">
+          <input id="newProductExpiry" type="date" aria-label="วันหมดอายุ">
+          <input id="newProductImage" type="file" accept="image/jpeg,image/png,image/webp" aria-label="รูปสินค้า">
+          <label><input id="newProductWeight" type="checkbox"> ขายตามน้ำหนัก</label>
+          <button onclick="addProduct()">เพิ่มสินค้า</button>
+        </div>
+      </div>
+      <div class="panel stock-panel">
+        <h2>📍 จัดการโซนจัดส่ง</h2>
+        <p class="note">กำหนดค่าจัดส่งตามรหัสไปรษณีย์ ระบบจะคำนวณค่าจัดส่งจากโซนในฐานข้อมูล</p>
+        <div class="admin-toolbar">
+          <input id="newDeliveryZoneName" placeholder="ชื่อโซน">
+          <input id="newDeliveryZonePostcodes" placeholder="รหัสไปรษณีย์ 5 หลัก คั่นด้วยจุลภาค">
+          <input id="newDeliveryZoneFee" type="number" min="0" step="0.01" placeholder="ค่าจัดส่ง (บาท)">
+          <button onclick="saveDeliveryZone()">เพิ่มโซน</button>
+        </div>
+        ${deliveryZones.length ? deliveryZones.map(zone => `
+          <div class="order-actions delivery-zone-row">
+            <input id="deliveryZoneName${zone.id}" value="${esc(zone.name)}" aria-label="ชื่อโซน ${esc(zone.name)}">
+            <input id="deliveryZonePostcodes${zone.id}" value="${esc(zone.postalCodes.join(', '))}" aria-label="รหัสไปรษณีย์โซน ${esc(zone.name)}">
+            <input id="deliveryZoneFee${zone.id}" type="number" min="0" step="0.01" value="${zone.fee}" aria-label="ค่าจัดส่งโซน ${esc(zone.name)}">
+            <label><input id="deliveryZoneActive${zone.id}" type="checkbox" ${zone.active ? 'checked' : ''}> เปิดใช้งาน</label>
+            <button onclick="saveDeliveryZone(${zone.id})">บันทึก</button>
+            <button class="danger" onclick="deleteDeliveryZone(${zone.id})">ลบ</button>
+          </div>
+        `).join('') : '<p>ยังไม่มีโซนจัดส่ง — เพิ่มโซนพร้อมรหัสไปรษณีย์และค่าจัดส่งก่อนเปิดรับออเดอร์</p>'}
+      </div>
+      <div class="panel stock-panel">
+        <h2>🎟️ จัดการคูปอง</h2>
+        <div class="admin-toolbar">
+          <input id="newCouponCode" placeholder="รหัส เช่น FRESH10">
+          <select id="newCouponKind"><option value="percent">เปอร์เซ็นต์</option><option value="fixed">จำนวนเงิน</option></select>
+          <input id="newCouponValue" type="number" min="0.01" step="0.01" placeholder="ส่วนลด">
+          <input id="newCouponMin" type="number" min="0" step="0.01" placeholder="ยอดขั้นต่ำ">
+          <button onclick="addPromotion()">เพิ่มคูปอง</button>
+        </div>
+        ${promotions.length ? promotions.map(p => `<div class="order-actions">
+          <b>${esc(p.code)}</b> • ${p.kind === 'percent' ? `${p.value}%` : money(p.value)}
+          • ขั้นต่ำ ${money(p.minSubtotal || 0)} • ${p.active ? 'เปิดใช้' : 'ปิดใช้'}
+          <button class="secondary" onclick="togglePromotion('${esc(p.code)}')">${p.active ? 'ปิด' : 'เปิด'}</button>
+          <button class="danger" onclick="removePromotion('${esc(p.code)}')">ลบ</button>
+        </div>`).join('') : '<p>ยังไม่มีคูปอง</p>'}
+        <p class="note">ข้อมูลคูปองบันทึกและจัดการผ่านฐานข้อมูล Supabase</p>
+      </div>
+      `}
+    </div>`;
+}
+
+function renderAdminHistory() {
+  const history = orders.filter(o => {
+    const haystack = `${o.id} ${o.name} ${o.phone} ${o.address} ${ST[o.status]} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
+    return !historyQuery || haystack.includes(historyQuery.toLowerCase());
+  });
+  return `
+    <div class="panel history-panel">
+      <h2>🕘 ประวัติออเดอร์ทั้งหมด</h2>
+      <div class="admin-toolbar">
+        <input value="${esc(historyQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ลูกค้า สินค้า หรือสถานะ" oninput="historyQuery=this.value;renderOrders()">
+      </div>
+      <table class="history-table">
+        <thead>
+          <tr><th>วันที่/เวลา</th><th>ออเดอร์</th><th>ลูกค้า</th><th>รายการสินค้า</th><th>ยอดเงิน</th><th>สถานะ</th></tr>
+        </thead>
+        <tbody>
+          ${history.length ? history.map(o => `
+            <tr>
+              <td class="history-time">${formatDateTime(o.createdAt || o.updatedAt)}</td>
+              <td><b>#${o.id}</b></td>
+              <td>${esc(o.name)}<br><small>${esc(o.phone)}</small></td>
+              <td>${o.items.map(i => `${esc(i.name)} ${i.actual != null ? i.actual : i.qty} ${i.unit}`).join('<br>')}</td>
+              <td>${money(estimatedOrderRevenue(o))}</td>
+              <td>${ST[o.status]}</td>
+            </tr>
+          `).join('') : `<tr><td colspan="6" class="history-empty">ไม่พบประวัติออเดอร์</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    <div class="panel history-panel" style="margin-top:16px">
+      <h2>กิจกรรมล่าสุด</h2>
+      <table class="history-table">
+        <thead><tr><th>วันที่/เวลา</th><th>ประเภท</th><th>รายละเอียด</th><th>ออเดอร์</th></tr></thead>
+        <tbody>
+          ${activityLog.length ? activityLog.slice(0,100).map(a => `
+            <tr>
+              <td class="history-time">${formatDateTime(a.time)}</td>
+              <td>${esc(a.type)}</td>
+              <td>${esc(a.detail)}</td>
+              <td>${a.orderId ? '#' + a.orderId : '-'}</td>
+            </tr>
+          `).join('') : `<tr><td colspan="4" class="history-empty">ยังไม่มีกิจกรรมหลังร้าน</td></tr>`}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+async function setActual(oid, k, v) {
+  const o = orders.find(x => x.id === oid);
+  const item = o && o.items[k];
+  if (!o || !item || !item.w) return;
+  if (v !== '' && (!Number.isFinite(+v) || +v < 0)) return toast('กรุณากรอกน้ำหนักให้ถูกต้อง');
+  const actual = v === '' ? null : Number(v);
+  try {
+    const {error} = await supabaseClient.rpc('market_set_actual_quantity', {
+      p_order_id:oid,
+      p_item_id:item.id,
+      p_actual_quantity:actual
+    });
+    if (error) throw error;
+  } catch(error) {
+    return reportBackendError('บันทึกน้ำหนักไม่สำเร็จ', error);
+  }
+  logActivity('บันทึกน้ำหนัก', `${item.name} ${v === '' ? 'ล้างน้ำหนักจริง' : v + ' ' + item.unit}`, oid);
+  save();
+  try {
+    await Promise.all([loadOrdersFromDatabase(), loadProductsFromDatabase()]);
+    if (o.status === 'delivered') await refreshCurrentProfile();
+    renderOrders();
+  } catch(error) {
+    reportBackendError('โหลดข้อมูลหลังบันทึกน้ำหนักไม่สำเร็จ', error);
+  }
+}
+
+async function setStatus(oid, s) {
+  const o = orders.find(x => x.id === oid);
+  if (!o || o.status === s) return;
+  if (s === 'cancelled') return cancelOrder(oid);
+  const etaStart = ['confirmed','preparing','weighed','delivering'].includes(s)
+    ? (o.etaStart || new Date().toISOString())
+    : o.etaStart;
+  const etaMinutes = ['confirmed','preparing','weighed','delivering'].includes(s)
+    ? (o.etaMinutes || (s === 'delivering' ? 25 : 30))
+    : o.etaMinutes;
+  try {
+    const {error} = await supabaseClient.from('market_orders').update({
+      status:s,
+      eta_start:etaStart,
+      eta_minutes:etaMinutes,
+      updated_at:new Date().toISOString()
+    }).eq('id', oid);
+    if (error) throw error;
+    if (s === 'delivered' && currentUser && currentUser.id === o.userId) {
+      try { await refreshCurrentProfile(); } catch(profileError) {
+        reportBackendError('โหลดแต้มสะสมไม่สำเร็จ', profileError);
+      }
+    }
+    logActivity('เปลี่ยนสถานะ', `เปลี่ยนเป็น ${ST[s]}`, oid);
+    save();
+    await loadOrdersFromDatabase();
+    renderOrders();
+    return true;
+  } catch(error) {
+    reportBackendError('เปลี่ยนสถานะออเดอร์ไม่สำเร็จ', error);
+    return false;
+  }
+}
+
+async function confirmAdminOrder(oid) {
+  if (await setStatus(oid, 'confirmed')) toast(`ยืนยันออเดอร์ #${oid} แล้ว`);
+}
+
+async function setEta(oid, value) {
+  const o = orders.find(x => x.id === oid);
+  const minutes = Math.floor(Number(value));
+  if (!o || !Number.isFinite(minutes) || minutes < 1) return toast('กรุณากรอกเวลา 1-240 นาที');
+  const etaStart = new Date().toISOString();
+  try {
+    const {error} = await supabaseClient.from('market_orders').update({
+      eta_minutes:Math.min(minutes, 240),
+      eta_start:etaStart,
+      updated_at:etaStart
+    }).eq('id', oid);
+    if (error) throw error;
+    logActivity('กำหนดเวลารอ', `ประมาณ ${Math.min(minutes, 240)} นาที`, oid);
+    save();
+    await loadOrdersFromDatabase();
+    renderOrders();
+    toast(`บันทึกเวลาออเดอร์ #${oid} แล้ว`);
+  } catch(error) {
+    reportBackendError('บันทึกเวลาจัดส่งไม่สำเร็จ', error);
+  }
+}
+
+async function setStock(id, value) {
+  const p = byId(id), n = r2(Number(value));
+  if (!Number.isFinite(n) || n < 0) return toast('กรุณากรอกสต็อกให้ถูกต้อง');
+  try {
+    const {error} = await supabaseClient.from('market_products')
+      .update({stock:n, updated_at:new Date().toISOString()}).eq('id', id);
+    if (error) throw error;
+    logActivity('ปรับสต็อก', `${p.name} เป็น ${n} ${p.unit}`);
+    save();
+    await loadProductsFromDatabase();
+    renderOrders();
+    toast(`อัปเดตสต็อก ${p.name} แล้ว`);
+  } catch(error) {
+    reportBackendError('ปรับสต็อกไม่สำเร็จ', error);
+  }
+}
+
+function requireAdminAction() {
+  if (currentUser && currentUser.role === 'admin') return true;
+  toast('บัญชีนี้ไม่มีสิทธิ์จัดการข้อมูลร้าน');
+  return false;
+}
+
+async function uploadProductImage(file, productId) {
+  if (!file) return null;
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    throw new Error('รูปต้องเป็น JPG, PNG หรือ WebP และขนาดไม่เกิน 5 MB');
+  }
+  const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1];
+  const path = `${currentUser.id}/${productId}/${crypto.randomUUID()}.${extension}`;
+  const {error} = await supabaseClient.storage.from(IMAGE_BUCKET).upload(path, file, {
+    cacheControl:'3600',
+    contentType:file.type,
+    upsert:false
+  });
+  if (error) throw error;
+  return path;
+}
+
+async function saveProductAdmin(id) {
+  if (!requireAdminAction()) return;
+  const p = byId(id);
+  if (!p) return;
+  const name = $('productName' + id).value.trim();
+  const unit = $('productUnit' + id).value.trim();
+  const price = Number($('productPrice' + id).value);
+  const stock = Number($('stockInput' + id).value);
+  if (!name || !unit || !Number.isFinite(price) || price < 0 || !Number.isFinite(stock) || stock < 0) {
+    return toast('กรุณาตรวจสอบชื่อ หน่วย ราคา และสต็อก');
+  }
+  const imageFile = $('productImage' + id).files[0];
+  const updates = {
+    name,
+    category:$('productCat' + id).value,
+    price:r2(price),
+    unit,
+    stock:r2(stock),
+    expires_on:$('productExpiry' + id).value || null,
+    updated_at:new Date().toISOString()
+  };
+  try {
+    if (imageFile) {
+      updates.image_path = await uploadProductImage(imageFile, id);
+      updates.image_url = null;
+    }
+    const {error} = await supabaseClient.from('market_products').update(updates).eq('id', id);
+    if (error) throw error;
+    await loadProductsFromDatabase();
+  } catch(error) {
+    return reportBackendError('บันทึกสินค้าไม่สำเร็จ', error);
+  }
+  logActivity('แก้ไขสินค้า', `อัปเดต ${name}`);
+  save();
+  renderOrders();
+  toast(`บันทึก ${name} แล้ว`);
+}
+
+async function addProduct() {
+  if (!requireAdminAction()) return;
+  const name = $('newProductName').value.trim();
+  const unit = $('newProductUnit').value.trim();
+  const price = Number($('newProductPrice').value);
+  const stock = Number($('newProductStock').value);
+  if (!name || !unit || $('newProductPrice').value === '' || $('newProductStock').value === '' ||
+      !Number.isFinite(price) || price < 0 || !Number.isFinite(stock) || stock < 0) {
+    return toast('กรุณากรอกชื่อ หน่วย ราคา และสต็อกให้ถูกต้อง');
+  }
+  const cat = $('newProductCat').value;
+  const newRecord = {
+    category:cat,
+    name,
+    price:r2(price),
+    unit,
+    stock:r2(stock),
+    is_weight:$('newProductWeight').checked,
+    keywords:name,
+    emoji:cat === 'ผัก' ? '🥬' : (cat === 'ผลไม้' ? '🍊' : '🍗'),
+    description:`${name} สดใหม่`,
+    expires_on:$('newProductExpiry').value || null,
+    is_active:true
+  };
+  let created;
+  try {
+    const {data, error} = await supabaseClient.from('market_products')
+      .insert(newRecord).select('id').single();
+    if (error) throw error;
+    created = data;
+  } catch(error) {
+    return reportBackendError('เพิ่มสินค้าไม่สำเร็จ', error);
+  }
+  const imageFile = $('newProductImage').files[0];
+  let imageUploadFailed = false;
+  if (imageFile) {
+    try {
+      const imagePath = await uploadProductImage(imageFile, created.id);
+      const {error} = await supabaseClient.from('market_products')
+        .update({image_path:imagePath}).eq('id', created.id);
+      if (error) throw error;
+    } catch(error) {
+      reportBackendError(`เพิ่มสินค้าแล้ว แต่บันทึกรูปของ ${name} ไม่สำเร็จ`, error);
+      imageUploadFailed = true;
+    }
+  }
+  logActivity('เพิ่มสินค้า', `เพิ่ม ${name}`);
+  save();
+  try {
+    await Promise.all([loadProductsFromDatabase(), loadOrdersFromDatabase()]);
+  } catch(error) {
+    reportBackendError('โหลดข้อมูลสินค้าไม่สำเร็จ', error);
+  }
+  if (!imageUploadFailed) toast(`เพิ่ม ${name} แล้ว`);
+}
+
+async function toggleProduct(id) {
+  if (!requireAdminAction()) return;
+  const p = byId(id);
+  if (!p) return;
+  const active = p.active === false;
+  try {
+    const {error} = await supabaseClient.from('market_products')
+      .update({is_active:active,updated_at:new Date().toISOString()}).eq('id', id);
+    if (error) throw error;
+    logActivity(active ? 'เปิดขายสินค้า' : 'ซ่อนสินค้า', p.name);
+    save();
+    await loadProductsFromDatabase();
+    renderOrders();
+  } catch(error) {
+    reportBackendError('เปลี่ยนสถานะสินค้าไม่สำเร็จ', error);
+  }
+}
+
+async function addPromotion() {
+  if (!requireAdminAction()) return;
+  const code = $('newCouponCode').value.trim().toUpperCase();
+  const kind = $('newCouponKind').value;
+  const value = Number($('newCouponValue').value);
+  const minSubtotal = Number($('newCouponMin').value || 0);
+  if (!/^[A-Z0-9_-]{3,24}$/.test(code) || !Number.isFinite(value) || value <= 0 ||
+      !Number.isFinite(minSubtotal) || minSubtotal < 0 || promotions.some(p => p.code === code)) {
+    return toast('กรุณาตรวจสอบรหัสคูปอง ส่วนลด และยอดขั้นต่ำ');
+  }
+  if (kind === 'percent' && value > 100) return toast('ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100');
+  try {
+    const {error} = await supabaseClient.from('market_promotions').insert({
+      code,
+      kind,
+      value:r2(value),
+      min_subtotal:r2(minSubtotal),
+      active:true
+    });
+    if (error) throw error;
+    await loadPromotionsFromDatabase();
+    logActivity('เพิ่มคูปอง', `เพิ่มคูปอง ${code}`);
+    save();
+    renderOrders();
+    toast(`เพิ่มคูปอง ${code} แล้ว`);
+  } catch(error) {
+    reportBackendError('เพิ่มคูปองไม่สำเร็จ', error);
+  }
+}
+
+async function togglePromotion(code) {
+  if (!requireAdminAction()) return;
+  const promotion = promotions.find(p => p.code === code);
+  if (!promotion) return;
+  try {
+    const {error} = await supabaseClient.from('market_promotions')
+      .update({active:!promotion.active}).eq('code', code);
+    if (error) throw error;
+    await loadPromotionsFromDatabase();
+    save();
+    renderOrders();
+  } catch(error) {
+    reportBackendError('เปลี่ยนสถานะคูปองไม่สำเร็จ', error);
+  }
+}
+
+async function removePromotion(code) {
+  if (!requireAdminAction()) return;
+  try {
+    const {error} = await supabaseClient.from('market_promotions').delete().eq('code', code);
+    if (error) throw error;
+    await loadPromotionsFromDatabase();
+    if (activeCouponCode === code) activeCouponCode = '';
+    save();
+    renderOrders();
+  } catch(error) {
+    reportBackendError('ลบคูปองไม่สำเร็จ', error);
+  }
+}
+
+async function saveDeliveryZone(zoneId = null) {
+  if (!requireAdminAction()) return;
+  const isNew = zoneId === null;
+  const nameInput = $(isNew ? 'newDeliveryZoneName' : `deliveryZoneName${zoneId}`);
+  const postalCodesInput = $(isNew ? 'newDeliveryZonePostcodes' : `deliveryZonePostcodes${zoneId}`);
+  const feeInput = $(isNew ? 'newDeliveryZoneFee' : `deliveryZoneFee${zoneId}`);
+  const activeInput = isNew ? null : $(`deliveryZoneActive${zoneId}`);
+  const name = nameInput.value.trim();
+  const fee = Number(feeInput.value);
+  const postalCodes = [...new Set(postalCodesInput.value.split(/[,\s，;]+/).map(code => code.trim()).filter(Boolean))];
+  if (!name || feeInput.value.trim() === '' || !Number.isFinite(fee) || fee < 0 ||
+      !postalCodes.length || postalCodes.some(code => !/^[0-9]{5}$/.test(code))) {
+    return toast('กรุณาตรวจสอบชื่อโซน รหัสไปรษณีย์ 5 หลัก และค่าจัดส่ง');
+  }
+  try {
+    const {error} = await supabaseClient.rpc('market_save_delivery_zone', {
+      p_zone_id:zoneId,
+      p_name:name,
+      p_fee:r2(fee),
+      p_active:activeInput ? activeInput.checked : true,
+      p_postal_codes:postalCodes
+    });
+    if (error) throw error;
+    await loadDeliveryZonesFromDatabase();
+    renderOrders();
+    toast(isNew ? `เพิ่มโซน ${name} แล้ว` : `บันทึกโซน ${name} แล้ว`);
+  } catch(error) {
+    reportBackendError('บันทึกโซนจัดส่งไม่สำเร็จ', error);
+  }
+}
+
+async function deleteDeliveryZone(zoneId) {
+  if (!requireAdminAction()) return;
+  const zone = deliveryZones.find(item => item.id === zoneId);
+  if (!zone || !confirm(`ลบโซนจัดส่ง ${zone.name} หรือไม่?`)) return;
+  try {
+    const {error} = await supabaseClient.rpc('market_delete_delivery_zone', {p_zone_id:zoneId});
+    if (error) throw error;
+    await loadDeliveryZonesFromDatabase();
+    renderOrders();
+    toast(`ลบโซน ${zone.name} แล้ว`);
+  } catch(error) {
+    reportBackendError('ลบโซนจัดส่งไม่สำเร็จ', error);
+  }
+}
+
+async function cancelOrder(oid) {
+  if (!requireAdminAction()) return;
+  const o = orders.find(x => x.id === oid);
+  if (!o || o.status === 'cancelled') return;
+  if (!confirm(`ยกเลิกออเดอร์ #${oid} และคืนสินค้าเข้าสต็อกหรือไม่?`)) return;
+  try {
+    const {error} = await supabaseClient.rpc('market_cancel_order', {p_order_id:oid});
+    if (error) throw error;
+  } catch(error) {
+    return reportBackendError('ยกเลิกออเดอร์ไม่สำเร็จ', error);
+  }
+  logActivity('ยกเลิกออเดอร์', 'ยกเลิกและคืนสินค้าเข้าสต็อก', oid);
+  save();
+  try {
+    await Promise.all([loadProductsFromDatabase(), loadOrdersFromDatabase()]);
+    renderOrders();
+  } catch(error) {
+    return reportBackendError('โหลดข้อมูลหลังยกเลิกไม่สำเร็จ', error);
+  }
+  toast(`ยกเลิกออเดอร์ #${oid} แล้ว`);
+}
+function updateChatAccess() {
+  const input = $('question');
+  const sendButton = document.querySelector('#chat .chat-composer button');
+  const status = $('chatAccessStatus');
+  if (!input || !sendButton || !status) return;
+  const signedIn = Boolean(currentUser);
+  input.disabled = !signedIn || chatSending;
+  sendButton.disabled = !signedIn || chatSending;
+  input.placeholder = signedIn ? 'พิมพ์ข้อความถึงผู้ช่วย AI' : 'เข้าสู่ระบบเพื่อใช้ผู้ช่วย AI';
+  status.textContent = signedIn
+    ? (chatStatusError || 'ผู้ช่วย AI พร้อมให้บริการ')
+    : 'เข้าสู่ระบบก่อนเริ่มแชท เพื่อป้องกันการใช้งาน API โดยไม่ได้รับอนุญาต';
+}
+
+function say(who, t) {
+  const p = document.createElement('p');
+  p.className = `chat-message ${who === 'คุณ' ? 'user-message' : 'assistant-message'}`;
+  p.textContent = t;
+  $('messages').appendChild(p); $('messages').scrollTop = 1e5;
+}
+
+async function sendMessage() {
+  if (!currentUser) {
+    openAuth();
+    return toast('เข้าสู่ระบบก่อนใช้ผู้ช่วย AI');
+  }
+  if (chatSending) return;
+  const input = $('question'), t = input.value.trim();
+  if (!t) return;
+  chatStatusError = '';
+  say('คุณ', t);
+  chatHistory.push({role:'user', content:t});
+  input.value = '';
+  chatSending = true;
+  updateChatAccess();
+  try {
+    const {data, error} = await supabaseClient.functions.invoke('market-chat', {
+      body:{messages:chatHistory.slice(-12)}
+    });
+    if (error) throw error;
+    if (!data || typeof data.reply !== 'string' || !data.reply.trim()) {
+      throw new Error('Edge Function ไม่ได้ส่งคำตอบกลับมา');
+    }
+    chatHistory.push({role:'assistant', content:data.reply});
+    say('AI', data.reply);
+    $('chatAccessStatus').textContent = 'ผู้ช่วย AI พร้อมให้บริการ';
+  } catch(error) {
+    chatStatusError = 'ส่งคำถามไม่สำเร็จ ตรวจสอบการติดตั้ง Edge Function และการตั้งค่า OPENAI_API_KEY';
+    reportBackendError('ถามผู้ช่วย AI ไม่สำเร็จ', error);
+  } finally {
+    chatSending = false;
+    updateChatAccess();
+  }
+}
+say('AI', 'สวัสดีครับ สนใจสินค้าอะไรสอบถามหรือสั่งได้เลยครับ');
+updateAccountButton();
+renderProducts(); updateCount(); updateFavoriteCount();
+q = '';
+['homeSearch','search'].forEach(id => {
+  const input = $(id);
+  if (input) {
+    input.value = '';
+    input.setAttribute('readonly', '');
+  }
+});
+renderProducts();
+initializeSupabase();
+
+window.addEventListener('pageshow', () => {
+  q = '';
+  ['homeSearch','search'].forEach(id => {
+    const input = $(id);
+    if (input) {
+      input.value = '';
+      input.setAttribute('readonly', '');
+    }
+  });
+  renderProducts();
+});
+
+let floatingCartDragged = false;
+
+function setupFloatingCartDrag() {
+  const box = $('floatingCart');
+  const button = box.querySelector('.floating-cart-button');
+  let startX = 0, startY = 0, moved = false, offsetX = 0, offsetY = 0;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('floatingCartPosition') || 'null');
+    if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+      box.style.left = Math.max(8, Math.min(saved.left, innerWidth - box.offsetWidth - 8)) + 'px';
+      box.style.top = Math.max(8, Math.min(saved.top, innerHeight - box.offsetHeight - 8)) + 'px';
+    }
+  } catch(e) {}
+
+  button.addEventListener('pointerdown', e => {
+    const rect = box.getBoundingClientRect();
+    startX = e.clientX;
+    startY = e.clientY;
+    offsetX = e.clientX - rect.left;
+    offsetY = e.clientY - rect.top;
+    moved = false;
+    box.classList.add('dragging');
+    button.setPointerCapture(e.pointerId);
+  });
+
+  button.addEventListener('pointermove', e => {
+    if (!button.hasPointerCapture(e.pointerId)) return;
+    if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) < 4 && !moved) return;
+    moved = true;
+    floatingCartDragged = true;
+    let left = e.clientX - offsetX;
+    let top = e.clientY - offsetY;
+    left = Math.max(8, Math.min(left, innerWidth - box.offsetWidth - 8));
+    top = Math.max(8, Math.min(top, innerHeight - box.offsetHeight - 8));
+    box.style.right = 'auto';
+    box.style.bottom = 'auto';
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+  });
+
+  const finishDrag = e => {
+    box.classList.remove('dragging');
+    if (button.hasPointerCapture(e.pointerId)) button.releasePointerCapture(e.pointerId);
+    if (moved) {
+      const rect = box.getBoundingClientRect();
+      try {
+        localStorage.setItem('floatingCartPosition', JSON.stringify({left:rect.left, top:rect.top}));
+      } catch(e) {}
+      setTimeout(() => { floatingCartDragged = false; }, 80);
+    } else {
+      floatingCartDragged = false;
+    }
+  };
+
+  button.addEventListener('pointerup', finishDrag);
+  button.addEventListener('pointercancel', finishDrag);
+  window.addEventListener('resize', () => {
+    const rect = box.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(rect.left, innerWidth - box.offsetWidth - 8)) + 'px';
+    box.style.top = Math.max(8, Math.min(rect.top, innerHeight - box.offsetHeight - 8)) + 'px';
+  });
+}
+
+setupFloatingCartDrag();
+
+setInterval(async () => {
+  if ($('orders').classList.contains('active') && !adminMode && currentUser) {
+    try {
+      await Promise.all([loadOrdersFromDatabase(), refreshCurrentProfile()]);
+      renderOrders();
+    } catch(error) {
+      reportBackendError('รีเฟรชออเดอร์ไม่สำเร็จ', error);
+    }
+  }
+}, 30000);
+
+if ('serviceWorker' in navigator) {
+  let hasRefreshedForNewApp = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hasRefreshedForNewApp) return;
+    hasRefreshedForNewApp = true;
+    window.location.reload();
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js?v=46', {updateViaCache:'none'}).then(registration => {
+      registration.update();
+      if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
+    }).catch(error => console.error('Service worker registration failed', error));
+  });
+}

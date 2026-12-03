@@ -1,0 +1,4 @@
+project_id = "mjhhaosnllqvnzzdkbgw"
+
+[functions.market-chat]
+verify_jwt = true

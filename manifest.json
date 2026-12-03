@@ -1,0 +1,23 @@
+{
+  "name": "ตลาดสดออนไลน์",
+  "short_name": "ตลาดสด",
+  "description": "สั่งซื้อผัก ผลไม้ และเนื้อไก่สด",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f3eb",
+  "theme_color": "#f5f3eb",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "images/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "images/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

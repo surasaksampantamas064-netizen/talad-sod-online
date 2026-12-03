@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#f5f3eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ตลาดสดออนไลน์">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="images/app-icon-180.png">
+<link rel="stylesheet" href="style.css?v=46">
+<title>ตลาดสดออนไลน์</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+
+</head>
+<body>
+<div id="toast"></div>
+
+<header>
+  <h1>ตลาดสดออนไลน์</h1>
+  <p>ผัก ผลไม้ ไก่สด ส่งตรงจากตลาดถึงบ้านคุณ</p>
+</header>
+<div id="backendStatus" role="status" aria-live="polite"></div>
+
+<div class="corner-menu left" id="leftCornerMenu">
+  <button class="corner-menu-button" id="menuButton" onclick="toggleCornerMenu('left')" aria-label="เปิดเมนู">☰</button>
+  <div class="corner-dropdown" id="leftMenuDropdown">
+    <div class="side-menu-heading">
+      <button class="side-menu-close" type="button" onclick="closeCornerMenus()" aria-label="ปิดเมนู">‹</button>
+      <h2>ตลาดสดออนไลน์</h2>
+    </div>
+    <button class="side-menu-item" onclick="closeCornerMenus();showPage('home')"><span aria-hidden="true">⌂</span><strong>หน้าแรก</strong></button>
+    <button class="side-menu-item" onclick="closeCornerMenus();showPage('shop')"><span aria-hidden="true">▦</span><strong>สินค้าทั้งหมด</strong></button>
+    <button class="side-menu-item" onclick="closeCornerMenus();showPage('favorites')"><span aria-hidden="true">♡</span><strong>รายการโปรด</strong><b id="favoriteCount">0</b></button>
+    <button class="side-menu-item" onclick="closeCornerMenus();showPage('cart')"><span aria-hidden="true">◎</span><strong>ตะกร้า</strong><b id="cartCount">0</b></button>
+    <button class="side-menu-item" onclick="closeCornerMenus();showPage('contact')"><span aria-hidden="true">✉</span><strong>ติดต่อเรา</strong></button>
+  </div>
+  <button class="corner-menu-backdrop" type="button" onclick="closeCornerMenus()" aria-label="ปิดเมนู"></button>
+</div>
+
+<div class="top-right-actions" aria-label="เมนูด่วน">
+  <button class="corner-menu-button" onclick="openSettings()" aria-label="เปิดการตั้งค่า" title="การตั้งค่า">⚙️</button>
+</div>
+
+<div id="settings" class="page settings-page container" aria-labelledby="settingsTitle">
+  <section class="settings-card account-page">
+    <div class="account-dashboard-header" role="banner">
+      <button class="account-brand" type="button" onclick="showPage('home')" aria-label="ไปหน้าแรก">
+        <img src="images/market-logo.png" alt="">
+        <strong>ตลาดสดออนไลน์</strong>
+      </button>
+      <label class="account-search-bar">
+        <span aria-hidden="true">⌕</span>
+        <input type="search" placeholder="ค้นหาสินค้า" aria-label="ค้นหาสินค้า" onkeydown="if(event.key==='Enter'){showPage('shop');setSearchQuery(this.value);}">
+      </label>
+      <button class="account-cart-button" type="button" onclick="showPage('cart')" aria-label="เปิดตะกร้า">
+        <span aria-hidden="true">🛒</span>
+        <b id="accountCartCount">0</b>
+      </button>
+    </div>
+
+    <div id="accountContent">
+      <aside class="account-main-nav" aria-label="เมนูบัญชี">
+        <button type="button" onclick="showPage('home')"><span>⌂</span> หน้าหลัก</button>
+        <button type="button" onclick="showPage('cart')"><span>🛒</span> ตะกร้าสินค้า</button>
+        <button type="button" onclick="openOrders(false)"><span>▤</span> คำสั่งซื้อของฉัน</button>
+        <button class="active" type="button" aria-current="page"><span>♟</span> โปรไฟล์ของฉัน</button>
+        <button type="button" onclick="setDarkMode(document.documentElement.dataset.theme !== 'dark')"><span>⚙</span> ตั้งค่า</button>
+        <button id="accountLogoutNavButton" type="button" onclick="accountSessionAction()"><span>↪</span> ออกจากระบบ</button>
+      </aside>
+      <main class="account-main-content">
+        <button class="account-back-home" type="button" onclick="showPage('home')">
+          <span aria-hidden="true">←</span> กลับหน้าหลัก
+        </button>
+        <section class="account-hero">
+          <div class="account-avatar account-avatar-large" id="accountHeroAvatar"></div>
+          <div class="account-hero-info">
+            <div class="account-name-row">
+              <h3 id="accountHeroName"></h3>
+              <span id="accountMemberBadge" class="account-member-badge"></span>
+            </div>
+            <button id="accountLoginButton" class="account-login-button" type="button" onclick="closeSettings();openAuth()" hidden>เข้าสู่ระบบเพื่อจัดการบัญชี</button>
+            <p class="account-hero-email"><span aria-hidden="true">✉</span><span id="accountHeroEmail"></span></p>
+            <p class="account-hero-created"><span aria-hidden="true">▦</span><span id="accountMemberSince"></span></p>
+          </div>
+          <button id="accountEditHero" class="account-edit-hero" type="button" onclick="document.getElementById('accountName').focus()">✎ <span>แก้ไขข้อมูล</span></button>
+        </section>
+
+        <div class="account-layout">
+          <div class="account-main">
+          <section id="accountPersonalCard" class="account-card">
+            <div class="account-card-heading">
+              <span class="account-card-icon">👤</span>
+              <h3>ข้อมูลส่วนตัว</h3>
+            </div>
+            <div class="account-form">
+              <label for="accountName">ชื่อ-นามสกุล</label>
+              <input id="accountName" autocomplete="name" placeholder="ชื่อที่ต้องการแสดง">
+              <label for="accountEmail">อีเมล</label>
+              <input id="accountEmail" type="email" autocomplete="email" readonly>
+              <label for="accountPhone">เบอร์โทรศัพท์</label>
+              <input id="accountPhone" type="tel" autocomplete="tel">
+              <label for="accountPostalCode">รหัสไปรษณีย์</label>
+              <input id="accountPostalCode" type="text" inputmode="numeric" maxlength="5" autocomplete="postal-code">
+              <button class="account-primary-button" type="button" onclick="saveAccountProfile()">✎ <span>บันทึกข้อมูล</span></button>
+            </div>
+          </section>
+
+          <section id="accountAddressCard" class="account-card account-address-card">
+            <div class="account-card-heading">
+              <span class="account-card-icon">📍</span>
+              <h3>ที่อยู่จัดส่ง</h3>
+            </div>
+            <div class="account-address-form">
+              <textarea id="accountAddress" rows="3" autocomplete="street-address"></textarea>
+              <button class="account-primary-button" type="button" onclick="saveAccountProfile()">บันทึกที่อยู่</button>
+            </div>
+          </section>
+
+          <section class="account-card">
+            <div class="account-card-heading">
+              <span class="account-card-icon">🛍️</span>
+              <h3>ประวัติการสั่งซื้อ</h3>
+            </div>
+            <div id="accountHistoryEmpty" class="account-history-empty">
+              <span class="account-history-icon">▤</span>
+              <strong id="accountOrderSummary">ยังไม่มีออเดอร์</strong>
+              <button class="account-outline-button" type="button" onclick="closeSettings();showPage('shop')">🛒 <span>ไปเลือกสินค้า</span></button>
+            </div>
+            <div id="accountOrderList" class="account-order-list" hidden></div>
+            <button id="accountAllOrdersButton" class="account-outline-button" type="button" onclick="openOrders(false)" hidden>ดูคำสั่งซื้อทั้งหมด</button>
+          </section>
+          </div>
+
+          <aside class="account-sidebar">
+          <section class="account-card account-avatar-card">
+            <div class="account-avatar account-avatar-profile" id="accountProfileAvatar"></div>
+            <small>รูปโปรไฟล์แสดงอักษรย่อจากชื่อบัญชี</small>
+          </section>
+
+          <section class="account-card account-points-card">
+            <div class="account-card-heading">
+              <span class="account-card-icon">★</span>
+              <h3>คะแนนสะสม</h3>
+            </div>
+            <div class="account-points-value">
+              <strong id="accountPointsSummary">0</strong>
+              <span>คะแนน</span>
+            </div>
+            <small>รับคะแนนจากออเดอร์ที่จัดส่งสำเร็จ</small>
+          </section>
+
+          <section class="account-card">
+            <div class="account-card-heading">
+              <span class="account-card-icon">🔒</span>
+              <h3>เปลี่ยนรหัสผ่าน</h3>
+            </div>
+            <p class="account-card-description">ตั้งรหัสผ่านใหม่ผ่านอีเมลของคุณเพื่อความปลอดภัย</p>
+            <button class="account-outline-button" type="button" onclick="accountPasswordAction()">✎ <span>เปลี่ยนรหัสผ่าน</span></button>
+          </section>
+
+          <section class="account-card">
+            <div class="account-card-heading">
+              <span class="account-card-icon">🛡️</span>
+              <h3>ความปลอดภัย</h3>
+            </div>
+            <div class="account-security-status">
+              <span>🛡️</span>
+              <div><strong id="accountSecurityTitle">บัญชีมีความปลอดภัย</strong><small id="accountSecurityDescription">เข้าใช้งานผ่าน Supabase</small></div>
+            </div>
+          </section>
+
+          <button id="settingsAccountButton" class="account-danger-button" type="button" onclick="accountSessionAction()">ออกจากระบบ</button>
+          <button id="settingsBackofficeButton" class="account-outline-button" type="button" onclick="closeSettings();openOrders(true)" hidden>🧑‍🍳 <span>เข้าหลังร้าน</span></button>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </section>
+</div>
+
+<!-- แถบสรุปตะกร้าด้านล่าง -->
+<div id="floatingCart">
+  <button class="floating-cart-button" onclick="if(!floatingCartDragged)showPage('cart')" aria-label="ลากเพื่อย้ายหรือกดเพื่อเปิดตะกร้า">
+    🛒 <span class="cart-badge" id="floatCount">0</span>
+  </button>
+</div>
+
+<div id="home" class="page active container">
+  <div class="home-hero">
+  <label class="search-bar">
+    <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></svg></span>
+    <input id="homeSearch" type="text" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="ค้นหาผัก ผลไม้ ไก่สด" oninput="setSearchQuery(this.value)">
+  </label>
+  <section class="daily-promo">
+    <div class="daily-promo-copy">
+      <span>ของสดทุกวัน</span>
+      <h2>ผัก ผลไม้ ไก่สด<br>ส่งตรงถึงบ้านคุณ</h2>
+    </div>
+    <img class="daily-promo-logo" src="images/market-logo.png" alt="โลโก้ตลาดสดออนไลน์">
+  </section>
+  </div>
+
+  <section class="home-services">
+    <div class="home-section-heading">
+      <h2>ประเภทบริการ</h2>
+      <button type="button" onclick="showPage('shop')">ดูทั้งหมด</button>
+    </div>
+    <div class="service-grid">
+      <button class="service-card" type="button" onclick="showPage('shop')">
+        <span class="service-art"><span aria-hidden="true">🛒</span></span>
+        <strong>สินค้าทั้งหมด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showPage('checkout')">
+        <span class="service-art"><span aria-hidden="true">📍</span></span>
+        <strong>ที่อยู่</strong>
+      </button>
+      <button class="service-card" type="button" onclick="document.getElementById('homePromotions').scrollIntoView({behavior:'smooth',block:'start'})">
+        <span class="service-art"><span aria-hidden="true">🎟️</span></span>
+        <strong>โปรโมชั่นทั้งหมด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showPage('chat')">
+        <span class="service-art"><span aria-hidden="true">🏪</span></span>
+        <strong>บริการรับที่ร้าน</strong>
+      </button>
+    </div>
+  </section>
+  <button class="home-contact-link" type="button" onclick="showPage('contact')">✉ ติดต่อร้าน</button>
+
+  <section class="home-products" id="bestSellersSection">
+    <div class="home-section-heading">
+      <h2>สินค้าขายดี</h2>
+      <button type="button" onclick="showBestSellers()">ดูทั้งหมด</button>
+    </div>
+    <div class="products" id="bestSellers"></div>
+  </section>
+
+  <section class="home-promotions" id="homePromotions">
+    <div class="home-section-heading">
+      <h2>โปรโมชั่น</h2>
+      <button type="button" onclick="showPromotionalProducts()">ดูทั้งหมด</button>
+    </div>
+    <div class="promotion-grid">
+      <button type="button" onclick="viewProduct(5)">
+        <img src="images/banana.png" alt="กล้วย">
+        <strong>กล้วยหอม</strong>
+      </button>
+      <button type="button" onclick="viewProduct(7)">
+        <img src="images/chicken-breast.png" alt="อกไก่">
+        <strong>อกไก่สด</strong>
+      </button>
+      <button type="button" onclick="viewProduct(6)">
+        <img src="images/tangerine.png" alt="ส้มเขียวหวาน">
+        <strong>ส้มเขียวหวาน</strong>
+      </button>
+    </div>
+  </section>
+  <p class="empty-products" id="homeNoProducts" hidden>ไม่พบสินค้าที่ค้นหา ลองคำอื่นดูนะครับ</p>
+</div>
+
+<div id="shop" class="container page">
+  <h2>🛍️ สินค้าทั้งหมด</h2>
+  <label class="search-bar">
+    <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></svg></span>
+    <input id="search" type="text" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="ค้นหาผัก ผลไม้ ไก่สด" oninput="setSearchQuery(this.value)">
+  </label>
+  <nav class="category-list" id="cats" aria-label="หมวดหมู่สินค้า"></nav>
+  <button class="shop-home-button" onclick="showPage('home')">กลับหน้าหลัก</button>
+  <div class="products" id="products"></div>
+</div>
+
+<div id="favorites" class="container page">
+  <div class="page-heading">
+    <button class="back-button" onclick="showPage('home')" aria-label="กลับหน้าหลัก">‹</button>
+    <h2>รายการโปรด</h2>
+  </div>
+  <div class="products" id="favoriteProducts"></div>
+  <p class="empty-products" id="favoriteEmpty" hidden>ยังไม่มีสินค้าที่บันทึกเป็นรายการโปรด</p>
+</div>
+
+<div id="detail" class="container page">
+  <div class="panel">
+    <div id="detailPic"></div>
+    <h2 id="detailName"></h2>
+    <h3 id="detailPrice"></h3>
+    <p id="detailDesc"></p>
+    <p class="note" id="detailNote"></p>
+    <button id="detailFavoriteButton" type="button" class="favorite-detail-button" onclick="toggleFavorite(selected)">♡ เพิ่มรายการโปรด</button>
+    <button onclick="addToCart(selected)">เพิ่มลงตะกร้า</button>
+    <button class="secondary" onclick="returnToShop()">กลับ</button>
+  </div>
+</div>
+
+<div id="cart" class="container page">
+  <div class="page-heading">
+    <button class="back-button" onclick="showPage('home')" aria-label="กลับหน้าหลัก">‹</button>
+    <h2>ตะกร้าของฉัน</h2>
+  </div>
+  <div id="cartItems"></div>
+  <div class="cart-coupon">
+    <input id="cartCouponCode" placeholder="ใส่รหัสโปรโมชัน" aria-label="รหัสโปรโมชัน">
+    <button type="button" onclick="applyCoupon()">ใช้</button>
+  </div>
+  <p class="points-message" id="cartPointsMessage"></p>
+  <p class="note" id="cartCouponMessage" aria-live="polite"></p>
+  <div class="cart-summary">
+    <div class="cart-summary-row"><span>ยอดสินค้า</span><strong id="cartSubtotal">฿ 0</strong></div>
+    <div class="cart-summary-row"><span>ค่าจัดส่ง</span><strong id="cartDelivery">คำนวณตอนสั่งซื้อ</strong></div>
+    <div class="cart-summary-row"><span>ส่วนลด</span><strong id="cartDiscount">− ฿ 0</strong></div>
+    <div class="cart-summary-row total" id="cartTotal"></div>
+  </div>
+  <p class="note" id="cartNote"></p>
+  <div class="cart-checkout-bar">
+    <button onclick="showPage('checkout')">สั่งซื้อและชำระเงิน</button>
+  </div>
+</div>
+
+<div id="checkout" class="container page">
+  <main class="form checkout-shell">
+    <div class="checkout-heading">
+      <button class="checkout-heading-back" type="button" onclick="showPage('cart')" aria-label="กลับไปตะกร้าสินค้า">←</button>
+      <div>
+        <p class="checkout-eyebrow">ตรวจทานข้อมูลให้ครบก่อนสั่งซื้อ</p>
+        <h2>ตรวจสอบรายการก่อนสั่งซื้อ</h2>
+      </div>
+      <span class="checkout-heading-art" aria-hidden="true">🧾</span>
+    </div>
+    <ol class="checkout-progress" aria-label="ขั้นตอนการสั่งซื้อ">
+      <li class="active" aria-current="step"><span>1</span>ตรวจสอบข้อมูล</li>
+      <li><span>2</span>ยืนยันการสั่งซื้อ</li>
+    </ol>
+
+    <div class="checkout-layout">
+      <div class="checkout-main-column">
+        <section class="checkout-card checkout-contact-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">♙</span><h3>ข้อมูลผู้สั่งซื้อและที่อยู่จัดส่ง</h3></div>
+          <div class="checkout-fields">
+            <label for="customerName">ชื่อผู้สั่งซื้อ<input id="customerName" autocomplete="name"></label>
+            <label for="customerPhone">เบอร์โทรศัพท์<input id="customerPhone" type="tel" autocomplete="tel"></label>
+            <label class="checkout-address-field" for="customerAddress">ที่อยู่จัดส่ง<textarea id="customerAddress" rows="2" autocomplete="street-address"></textarea></label>
+            <label for="customerPostalCode">รหัสไปรษณีย์<input id="customerPostalCode" type="text" inputmode="numeric" maxlength="5" autocomplete="postal-code" oninput="renderCheckout()"></label>
+          </div>
+          <div class="saved-address-actions">
+            <button type="button" class="secondary" onclick="useSavedAddress()">📍 ใช้ที่อยู่ที่บันทึกไว้</button>
+            <button type="button" onclick="saveAddress()">▣ บันทึกที่อยู่นี้</button>
+          </div>
+        </section>
+
+        <section class="checkout-card checkout-delivery-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">🚚</span><h3>รอบจัดส่ง</h3></div>
+          <label for="slot">เลือกรอบเวลาที่สะดวก</label>
+          <select id="slot"><option>เช้า 07:00-10:00</option><option>สาย 10:00-13:00</option><option>บ่าย 14:00-17:00</option></select>
+          <p class="checkout-delivery-status" id="deliveryFeeText" role="status">กรอกรหัสไปรษณีย์ 5 หลักเพื่อคำนวณค่าจัดส่ง</p>
+        </section>
+
+        <section class="checkout-card checkout-items-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">🧺</span><h3>รายการสั่งซื้อ</h3></div>
+          <div class="checkout-summary" id="checkoutSummary">
+            <div id="checkoutItems"></div>
+            <div class="checkout-summary-row checkout-subtotal-row" id="checkoutSubtotal"><span>ค่าสินค้า</span><span>0 บาท</span></div>
+            <div class="checkout-summary-row" id="checkoutDiscount"></div>
+            <div class="checkout-summary-row delivery-row" id="checkoutDelivery"></div>
+            <div class="checkout-summary-row total-row" id="checkoutTotal"></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="checkout-side-column">
+        <section class="checkout-card checkout-preference-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">♧</span><h3>การจัดเตรียมสินค้า</h3></div>
+          <label for="sub">ถ้าสินค้าหมดตอนจัดของ</label>
+          <select id="sub"><option value="replace">แทนที่ด้วยของใกล้เคียง</option><option value="remove">ตัดรายการนั้นออก</option></select>
+          <label for="chickenPrep">การเตรียมไก่สด</label>
+          <select id="chickenPrep"><option value="ไม่ต้องหั่น">ไม่ต้องหั่น</option><option value="หั่นชิ้น">หั่นชิ้น</option><option value="แล่">แล่</option></select>
+          <p class="checkout-cold-note"><span aria-hidden="true">❄</span> รายการไก่สดจัดส่งแบบแช่เย็น</p>
+        </section>
+
+        <section class="checkout-card checkout-coupon-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">◇</span><h3>คูปองส่วนลด</h3></div>
+          <div class="coupon-row">
+            <input id="couponCode" aria-label="รหัสคูปอง" placeholder="กรอกรหัสคูปอง">
+            <button type="button" onclick="applyCoupon()">ใช้คูปอง</button>
+          </div>
+          <p id="couponMessage" class="note"></p>
+          <p id="pointsMessage" class="checkout-points-note"></p>
+        </section>
+
+        <section class="checkout-card checkout-payment-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">▣</span><h3>วิธีการชำระเงิน</h3></div>
+          <div class="payment-options" id="paymentOptions">
+            <label class="payment-option selected" data-pay="เก็บเงินปลายทาง">
+              <input type="radio" name="payment" value="เก็บเงินปลายทาง" checked onchange="selectPayment(this)">
+              <span><strong>💵 เก็บเงินปลายทาง</strong><small>ชำระเงินกับพนักงานส่งสินค้า</small></span>
+            </label>
+            <label class="payment-option" data-pay="PromptPay">
+              <input type="radio" name="payment" value="PromptPay" onchange="selectPayment(this)">
+              <span><strong>📱 PromptPay</strong><small>สแกนจ่ายผ่านแอปธนาคาร (จำลอง)</small></span>
+            </label>
+          </div>
+          <div class="promptpay-box" id="promptpayBox">
+            <b>โอนผ่าน PromptPay</b>
+            <div class="promptpay-qr">▦</div>
+            <small>ตัวอย่างหน้าจอเท่านั้น ยังไม่ได้เชื่อม PromptPay หรือสร้าง QR สำหรับชำระเงินจริง</small>
+          </div>
+        </section>
+
+        <section class="checkout-card checkout-note-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">☷</span><h3>หมายเหตุถึงร้าน</h3></div>
+          <textarea id="note" rows="3" aria-label="หมายเหตุเพิ่มเติมสำหรับร้าน" placeholder="ระบุเพิ่มเติมสำหรับร้าน (ถ้ามี)"></textarea>
+        </section>
+
+        <div class="checkout-actions">
+          <button class="checkout-confirm-button" type="button" onclick="confirmOrder()">✓ ยืนยันสั่งซื้อ</button>
+          <button class="checkout-back-button" type="button" onclick="showPage('cart')">✎ กลับไปแก้ไขตะกร้า</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="contact" class="container page">
+  <div class="page-heading">
+    <button class="back-button" type="button" onclick="showPage('home')" aria-label="กลับหน้าหลัก">‹</button>
+    <h2>ติดต่อเรา</h2>
+  </div>
+  <div class="contact-layout">
+    <section class="panel contact-details-card">
+      <h3>ข้อมูลร้าน</h3>
+      <div id="storeContactDetails" aria-live="polite">กำลังโหลดข้อมูลร้าน…</div>
+    </section>
+    <section class="panel contact-form-card">
+      <h3>ส่งข้อความถึงร้าน</h3>
+      <p>ฝากคำถามหรือข้อเสนอแนะไว้ แล้วเจ้าของร้านจะติดตามข้อความนี้</p>
+      <form id="contactForm" onsubmit="submitContactMessage(event)">
+        <label for="contactName">ชื่อ</label>
+        <input id="contactName" autocomplete="name" maxlength="80" required>
+        <label for="contactEmail">อีเมล</label>
+        <input id="contactEmail" type="email" autocomplete="email" maxlength="254" required>
+        <label for="contactPhone">เบอร์โทรศัพท์ (ไม่บังคับ)</label>
+        <input id="contactPhone" type="tel" autocomplete="tel" maxlength="30">
+        <label for="contactMessage">ข้อความ</label>
+        <textarea id="contactMessage" rows="5" minlength="10" maxlength="2000" required></textarea>
+        <label class="contact-honeypot" aria-hidden="true">เว็บไซต์<input id="contactWebsite" tabindex="-1" autocomplete="off"></label>
+        <p id="contactFormStatus" role="status" aria-live="polite"></p>
+        <button id="contactSubmitButton" type="submit">ส่งข้อความ</button>
+      </form>
+    </section>
+  </div>
+</div>
+
+<div id="orders" class="container page">
+  <h2 id="ordersTitle"></h2>
+  <div id="orderList"></div>
+</div>
+
+<div id="authModal" class="auth-modal" onclick="if(event.target===this)closeAuth()">
+  <div class="auth-card">
+    <h2 id="authTitle">ลงชื่อเข้าใช้</h2>
+    <p class="auth-subtitle">เข้าสู่ระบบเพื่อสั่งซื้อและดูออเดอร์ของคุณ</p>
+    <button id="authFacebookButton" class="facebook-button auth-facebook-button" onclick="loginFacebook()">ⓕ เข้าสู่ระบบด้วย Facebook</button>
+    <label id="authNameLabel" class="auth-name-field">ชื่อผู้ใช้</label>
+    <input id="authName" class="auth-name-field" autocomplete="name" placeholder="ชื่อที่ต้องการแสดง">
+    <label id="authEmailLabel">อีเมล</label>
+    <input id="authEmail" type="email" autocomplete="email" placeholder="name@example.com">
+    <label id="authPasswordLabel">รหัสผ่าน</label>
+    <input id="authPassword" type="password" autocomplete="current-password" placeholder="อย่างน้อย 6 ตัวอักษร">
+    <button id="forgotPasswordButton" class="forgot-password-button" type="button" onclick="requestPasswordReset()">ลืมรหัสผ่าน?</button>
+    <div class="auth-buttons">
+      <button id="authSubmit" onclick="submitAuth()">เข้าสู่ระบบ</button>
+      <button class="secondary" onclick="closeAuth()">ปิด</button>
+    </div>
+    <div class="auth-switch">
+      <span id="authSwitchText">ยังไม่มีบัญชี?</span>
+      <button onclick="toggleAuthMode()">สมัครสมาชิก</button>
+    </div>
+  </div>
+</div>
+
+<div id="chat" class="page chat-page container">
+  <div class="page-heading">
+    <button class="back-button" onclick="showPage('home')" aria-label="กลับหน้าหลัก">‹</button>
+    <h2 id="chatHeader">ผู้ช่วยตลาดสด AI</h2>
+  </div>
+  <p id="chatAccessStatus" class="chat-access-status" role="status" aria-live="polite"></p>
+  <div class="chat-conversation">
+    <div id="messages" aria-live="polite"></div>
+  </div>
+  <div class="chat-composer">
+    <input id="question" placeholder="พิมพ์ข้อความ" aria-label="พิมพ์ข้อความถึง AI" onkeydown="if(event.key==='Enter')sendMessage()">
+    <button onclick="sendMessage()" aria-label="ส่งข้อความ">➤</button>
+  </div>
+</div>
+
+<nav class="app-bottom-nav liquid-glass" aria-label="เมนูหลัก">
+  <button class="bottom-nav-item active" data-page="home" onclick="showPage('home')" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+    <span>หน้าแรก</span>
+  </button>
+  <button class="bottom-nav-item" id="bottomCartButton" data-page="cart" onclick="showPage('cart')" aria-label="ตะกร้า">
+    <span class="bottom-nav-icon">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.4L22 8H6"/><circle cx="10" cy="21" r="1"/><circle cx="18" cy="21" r="1"/></svg>
+      <span class="bottom-cart-count" id="bottomCartCount" aria-hidden="true" hidden>0</span>
+    </span>
+    <span>ตะกร้า</span>
+  </button>
+  <button class="bottom-nav-item" data-page="chat" onclick="showPage('chat')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z"/></svg>
+    <span>ถามAI</span>
+  </button>
+  <button class="bottom-nav-item" data-page="settings" onclick="showPage('settings')">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg>
+    <span>ฉัน</span>
+  </button>
+</nav>
+<script src="app.js?v=46"></script>
+
+
+</body>
+</html>
