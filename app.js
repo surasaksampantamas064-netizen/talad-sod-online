@@ -214,6 +214,8 @@ let cart = [],
       orderQuery = '',
       orderFilter = 'ทั้งหมด',
       adminView = 'dashboard',
+      productEditorView = 'list',
+      expandedProductIds = new Set(),
       historyQuery = '',
       activityLog = [],
       savedAddress = null,
@@ -250,6 +252,93 @@ try {
 const save = () => {
   try { localStorage.setItem('activityLog', JSON.stringify(activityLog)); } catch(e) {}
 };
+
+const NEW_PRODUCT_DRAFT_KEY = 'marketNewProductDraft';
+const NEW_PRODUCT_DRAFT_FIELDS = {
+  name:'newProductName',
+  cat:'newProductCat',
+  price:'newProductPrice',
+  unit:'newProductUnit',
+  stock:'newProductStock',
+  expiry:'newProductExpiry',
+  weight:'newProductWeight'
+};
+
+function readNewProductDraft() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(NEW_PRODUCT_DRAFT_KEY) || 'null');
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  } catch(error) {
+    return {};
+  }
+}
+
+let newProductDraft = readNewProductDraft();
+
+function persistNewProductDraft() {
+  try {
+    if (Object.keys(newProductDraft).length) {
+      localStorage.setItem(NEW_PRODUCT_DRAFT_KEY, JSON.stringify(newProductDraft));
+    } else {
+      localStorage.removeItem(NEW_PRODUCT_DRAFT_KEY);
+    }
+  } catch(error) {
+    console.error('Could not save product draft', error);
+  }
+}
+
+function captureNewProductDraft() {
+  const draft = {};
+  for (const [key, id] of Object.entries(NEW_PRODUCT_DRAFT_FIELDS)) {
+    const input = $(id);
+    if (!input) return;
+    if (input.type === 'checkbox') {
+      if (input.checked) draft[key] = true;
+    } else if (input.tagName === 'SELECT') {
+      if (input.selectedIndex > 0) draft[key] = input.value;
+    } else if (input.value !== '') {
+      draft[key] = input.value;
+    }
+  }
+  newProductDraft = draft;
+  persistNewProductDraft();
+}
+
+function restoreNewProductDraft() {
+  for (const [key, id] of Object.entries(NEW_PRODUCT_DRAFT_FIELDS)) {
+    const input = $(id);
+    if (!input || !(key in newProductDraft)) continue;
+    const value = newProductDraft[key];
+    if (input.type === 'checkbox') {
+      input.checked = value === true;
+    } else if (input.tagName === 'SELECT') {
+      if ([...input.options].some(option => option.value === String(value))) input.value = String(value);
+    } else {
+      input.value = String(value);
+    }
+  }
+}
+
+function clearNewProductDraft() {
+  newProductDraft = {};
+  persistNewProductDraft();
+  for (const id of Object.values(NEW_PRODUCT_DRAFT_FIELDS)) {
+    const input = $(id);
+    if (!input) continue;
+    if (input.type === 'checkbox') input.checked = false;
+    else if (input.tagName === 'SELECT') input.selectedIndex = 0;
+    else input.value = '';
+  }
+  const image = $('newProductImage');
+  if (image) image.value = '';
+}
+
+function handleNewProductDraftEvent(event) {
+  const id = event.target && event.target.id;
+  if (id && Object.values(NEW_PRODUCT_DRAFT_FIELDS).includes(id)) captureNewProductDraft();
+}
+document.addEventListener('input', handleNewProductDraftEvent);
+document.addEventListener('change', handleNewProductDraftEvent);
 
 function setBackendStatus(message, isError = false) {
   const status = $('backendStatus');
@@ -610,7 +699,14 @@ async function syncAuthSession(session) {
   }
   try {
     await loadOrdersFromDatabase();
-    if ($('settings').classList.contains('active')) renderAccountPage();
+    if ($('settings').classList.contains('active')) {
+      if (currentUser.role === 'admin') {
+        adminMode = true;
+        showPage('orders');
+      } else {
+        renderAccountPage();
+      }
+    }
     if ($('orders').classList.contains('active')) renderOrders();
   } catch (loadError) {
     reportBackendError('โหลดออเดอร์ไม่สำเร็จ', loadError);
@@ -623,20 +719,21 @@ async function initializeSupabase() {
     return;
   }
   setBackendStatus('กำลังเชื่อมต่อฐานข้อมูล…');
+  // ต้องลงทะเบียนก่อน await ใด ๆ ไม่งั้นจะพลาดสัญญาณ PASSWORD_RECOVERY จากลิงก์รีเซ็ตรหัส
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    window.setTimeout(() => {
+      if (event === 'PASSWORD_RECOVERY') {
+        authMode = 'recovery';
+        renderAuthMode();
+        $('authModal').classList.add('show');
+        setTimeout(() => $('authPassword').focus(), 30);
+      }
+      syncAuthSession(session);
+    }, 0);
+  });
   try {
     const {data, error} = await supabaseClient.auth.getSession();
     if (error) throw error;
-    supabaseClient.auth.onAuthStateChange((event, session) => {
-      window.setTimeout(() => {
-        if (event === 'PASSWORD_RECOVERY') {
-          authMode = 'recovery';
-          renderAuthMode();
-          $('authModal').classList.add('show');
-          setTimeout(() => $('authPassword').focus(), 30);
-        }
-        syncAuthSession(session);
-      }, 0);
-    });
     await Promise.all([loadProductsFromDatabase(), loadPromotionsFromDatabase()]);
     databaseReady = true;
     setBackendStatus('เชื่อมต่อฐานข้อมูลแล้ว');
@@ -669,8 +766,9 @@ function renderAccountPage() {
   if (!content) return;
 
   content.hidden = false;
-  $('accountPersonalCard').hidden = !currentUser;
-  $('accountAddressCard').hidden = !currentUser;
+  const isAdmin = currentUser?.role === 'admin';
+  $('accountPersonalCard').hidden = !currentUser || isAdmin;
+  $('accountAddressCard').hidden = !currentUser || isAdmin;
   if (!currentUser) {
     ['accountHeroAvatar','accountProfileAvatar'].forEach(id => {
       $(id).textContent = '👤';
@@ -997,6 +1095,7 @@ async function logout() {
     orders = [];
     savedAddress = null;
     adminMode = false;
+    clearNewProductDraft();
     updateAccountButton();
     toast('ออกจากระบบแล้ว');
   } catch(error) {
@@ -1020,6 +1119,10 @@ function setActiveBottomNav(page) {
 
 function showPage(page, productIds = null) {
   closeCornerMenus();
+  if (page === 'settings' && currentUser?.role === 'admin') {
+    openOrders(true);
+    return;
+  }
   const pageId = page;
   document.body.classList.toggle('settings-open', pageId === 'settings');
   if (pageId === 'shop') {
@@ -1172,6 +1275,18 @@ async function setAdminView(view) {
   } catch(error) {
     reportBackendError('โหลดข้อมูลส่วนหลังร้านไม่สำเร็จ', error);
   }
+}
+
+function setProductEditorView(view) {
+  if (!requireAdminAction()) return;
+  if (view !== 'list' && view !== 'add') return;
+  productEditorView = view;
+  renderOrders();
+}
+
+function setProductCardExpanded(id, expanded) {
+  if (expanded) expandedProductIds.add(id);
+  else expandedProductIds.delete(id);
 }
 
 async function loadMemberProfiles() {
@@ -1920,7 +2035,7 @@ function renderOrders() {
 
   if (!adminMode) {
     const myOrders = currentUser ? orders.filter(o => o.userId === currentUser.id) : [];
-    $('orderList').innerHTML = `<p>แต้มสะสม: ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ</p>` +
+    $('orderList').innerHTML = `<p class="order-points">แต้มสะสม: ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ</p>` +
     (myOrders.length ? myOrders.map(o => `
     <div class="panel order">
     <b>ออเดอร์ #${o.id}</b>
@@ -1930,7 +2045,7 @@ function renderOrders() {
     <div>${esc(i.name)} ${i.actual != null ? i.actual : i.qty} ${i.unit} × ${i.price}${i.actual != null ? ' (ชั่งจริง)' : ''}</div>`).join('')}
     <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
     <div class="order-status">สถานะ: ${ST[o.status]}${orderEta(o) ? ' • ' + orderEta(o) : ''}</div>
-    </div>`).join('') : '<p>ยังไม่มีออเดอร์</p>');
+    </div>`).join('') : '<div class="order-empty"><span aria-hidden="true">📦</span><strong>ยังไม่มีออเดอร์</strong><small>ออเดอร์ที่คุณสั่งซื้อจะปรากฏที่นี่</small></div>');
     return;
   }
 
@@ -1970,6 +2085,7 @@ function renderOrders() {
         <button class="${adminView === 'reports' ? '' : 'secondary'}" onclick="setAdminView('reports')">📈 รายงานยอดขาย</button>
         <button class="${adminView === 'notifications' ? '' : 'secondary'}" onclick="setAdminView('notifications')">🔔 แจ้งเตือน <span class="notification-badge" data-notification-badge ${unreadNotificationCount ? '' : 'hidden'}>${unreadNotificationCount}</span></button>
         <button class="${adminView === 'contact' ? '' : 'secondary'}" onclick="setAdminView('contact')">✉ ติดต่อร้าน</button>
+        <button class="secondary" type="button" onclick="setAdminView('dashboard').then(()=>document.getElementById('productManagement')?.scrollIntoView({behavior:'smooth',block:'start'}))">📦 จัดการสินค้า</button>
       </div>
       ${adminView === 'history' ? renderAdminHistory()
         : adminView === 'members' ? renderAdminMembers()
@@ -2025,35 +2141,50 @@ function renderOrders() {
           </div>
         `).join('') : '<p>ไม่พบออเดอร์ตามตัวกรอง</p>'}
       </div>
-      <div class="panel stock-panel">
+      <div class="panel stock-panel" id="productManagement">
         <h2>📦 จัดการสต็อกสินค้า</h2>
-        <div class="stock-grid">
-          ${products.map(p => `
-            <div class="stock-card ${p.stock <= 5 ? 'low' : ''}">
-              <strong>${esc(p.name)} ${p.active === false ? '(ซ่อน)' : ''}</strong>
-              <label>ชื่อ<input class="product-admin-input" id="productName${p.id}" value="${esc(p.name)}"></label>
-              <label>หมวด<select class="product-admin-input" id="productCat${p.id}">${CATS.slice(1).map(c => `<option ${p.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-              <label>ราคา<input class="product-admin-input" id="productPrice${p.id}" type="number" min="0" step="0.01" value="${p.price}"></label>
-              <label>หน่วย<input class="product-admin-input" id="productUnit${p.id}" value="${esc(p.unit)}"></label>
-              <label>สต็อก<input class="product-admin-input" id="stockInput${p.id}" type="number" min="0" step="${step(p)}" value="${p.stock}"></label>
-              <label>วันหมดอายุ<input class="product-admin-input" id="productExpiry${p.id}" type="date" value="${esc(p.expiryDate || '')}"></label>
-              <label>รูปสินค้า<input class="product-admin-input" id="productImage${p.id}" type="file" accept="image/jpeg,image/png,image/webp"></label>
-              <button onclick="saveProductAdmin(${p.id})">บันทึกสินค้า</button>
-              <button class="secondary" onclick="toggleProduct(${p.id})">${p.active === false ? 'แสดงสินค้า' : 'ซ่อนสินค้า'}</button>
-            </div>
-          `).join('')}
-        </div>
-        <h3>เพิ่มสินค้าใหม่</h3>
-        <div class="admin-toolbar">
-          <input id="newProductName" placeholder="ชื่อสินค้า">
-          <select id="newProductCat">${CATS.slice(1).map(c => `<option>${c}</option>`).join('')}</select>
-          <input id="newProductPrice" type="number" min="0" step="0.01" placeholder="ราคา">
-          <input id="newProductUnit" placeholder="หน่วย เช่น กก.">
-          <input id="newProductStock" type="number" min="0" step="0.01" placeholder="สต็อก">
-          <input id="newProductExpiry" type="date" aria-label="วันหมดอายุ">
-          <input id="newProductImage" type="file" accept="image/jpeg,image/png,image/webp" aria-label="รูปสินค้า">
-          <label><input id="newProductWeight" type="checkbox"> ขายตามน้ำหนัก</label>
-          <button onclick="addProduct()">เพิ่มสินค้า</button>
+        <div class="product-editor-layout">
+          <div class="product-editor-nav" role="group" aria-label="เลือกการจัดการสินค้า">
+            <button type="button" class="${productEditorView === 'list' ? '' : 'secondary'}" aria-pressed="${productEditorView === 'list'}" onclick="setProductEditorView('list')">📝 แก้ไขรายการสินค้า (${products.length} รายการ)</button>
+            <button type="button" class="${productEditorView === 'add' ? '' : 'secondary'}" aria-pressed="${productEditorView === 'add'}" onclick="setProductEditorView('add')">➕ เพิ่มสินค้าใหม่</button>
+          </div>
+          <section class="product-editor-content">
+            ${productEditorView === 'list' ? `
+              <h3>รายการสินค้าทั้งหมด (${products.length})</h3>
+              ${products.length ? `<div class="stock-grid">
+                ${products.map(p => `
+                  <details class="stock-card ${p.stock <= 5 ? 'low' : ''}" ${expandedProductIds.has(p.id) ? 'open' : ''} ontoggle="setProductCardExpanded(${p.id}, this.open)">
+                    <summary class="stock-name"><strong>${esc(p.name)} ${p.active === false ? '(ซ่อน)' : ''}</strong></summary>
+                    <div class="stock-card-fields">
+                      <label>ชื่อ<input class="product-admin-input" id="productName${p.id}" value="${esc(p.name)}"></label>
+                      <label>หมวด<select class="product-admin-input" id="productCat${p.id}">${CATS.slice(1).map(c => `<option ${p.cat === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+                      <label>ราคา<input class="product-admin-input" id="productPrice${p.id}" type="number" min="0" step="0.01" value="${p.price}"></label>
+                      <label>หน่วย<input class="product-admin-input" id="productUnit${p.id}" value="${esc(p.unit)}"></label>
+                      <label>สต็อก<input class="product-admin-input" id="stockInput${p.id}" type="number" min="0" step="${step(p)}" value="${p.stock}"></label>
+                      <label>วันหมดอายุ<input class="product-admin-input" id="productExpiry${p.id}" type="date" value="${esc(p.expiryDate || '')}"></label>
+                      <label>รูปสินค้า<input class="product-admin-input" id="productImage${p.id}" type="file" accept="image/jpeg,image/png,image/webp"></label>
+                      <button onclick="saveProductAdmin(${p.id})">บันทึกสินค้า</button>
+                      <button class="secondary" onclick="toggleProduct(${p.id})">${p.active === false ? 'แสดงสินค้า' : 'ซ่อนสินค้า'}</button>
+                      <button class="danger" type="button" onclick="deleteProduct(${p.id})">ลบสินค้า</button>
+                    </div>
+                  </details>
+                `).join('')}
+              </div>` : '<p>ยังไม่มีสินค้า</p>'}
+            ` : `
+              <h3>รายละเอียดสินค้าใหม่</h3>
+              <div class="admin-toolbar">
+                <input id="newProductName" placeholder="ชื่อสินค้า">
+                <select id="newProductCat">${CATS.slice(1).map(c => `<option>${c}</option>`).join('')}</select>
+                <input id="newProductPrice" type="number" min="0" step="0.01" placeholder="ราคา">
+                <input id="newProductUnit" placeholder="หน่วย เช่น กก.">
+                <input id="newProductStock" type="number" min="0" step="0.01" placeholder="สต็อก">
+                <input id="newProductExpiry" type="date" aria-label="วันหมดอายุ">
+                <input id="newProductImage" type="file" accept="image/jpeg,image/png,image/webp" aria-label="รูปสินค้า">
+                <label><input id="newProductWeight" type="checkbox"> ขายตามน้ำหนัก</label>
+                <button onclick="addProduct()">เพิ่มสินค้า</button>
+              </div>
+            `}
+          </section>
         </div>
       </div>
       <div class="panel stock-panel">
@@ -2095,6 +2226,7 @@ function renderOrders() {
       </div>
       `}
     </div>`;
+  restoreNewProductDraft();
 }
 
 function renderAdminHistory() {
@@ -2319,6 +2451,7 @@ async function addProduct() {
     return toast('กรุณากรอกชื่อ หน่วย ราคา และสต็อกให้ถูกต้อง');
   }
   const cat = $('newProductCat').value;
+  const imageFile = $('newProductImage').files[0];
   const newRecord = {
     category:cat,
     name,
@@ -2341,7 +2474,7 @@ async function addProduct() {
   } catch(error) {
     return reportBackendError('เพิ่มสินค้าไม่สำเร็จ', error);
   }
-  const imageFile = $('newProductImage').files[0];
+  clearNewProductDraft();
   let imageUploadFailed = false;
   if (imageFile) {
     try {
@@ -2358,6 +2491,7 @@ async function addProduct() {
   save();
   try {
     await Promise.all([loadProductsFromDatabase(), loadOrdersFromDatabase()]);
+    renderOrders();
   } catch(error) {
     reportBackendError('โหลดข้อมูลสินค้าไม่สำเร็จ', error);
   }
@@ -2380,6 +2514,58 @@ async function toggleProduct(id) {
   } catch(error) {
     reportBackendError('เปลี่ยนสถานะสินค้าไม่สำเร็จ', error);
   }
+}
+
+async function deleteProduct(id) {
+  if (!requireAdminAction()) return;
+  const p = byId(id);
+  if (!p || !confirm(`ลบสินค้า "${p.name}" อย่างถาวรหรือไม่?`)) return;
+
+  try {
+    const {error} = await supabaseClient.from('market_products').delete().eq('id', id);
+    if (error) throw error;
+  } catch(error) {
+    if (error && error.code === '23503') {
+      console.error('ลบสินค้าไม่ได้ เนื่องจากมีประวัติออเดอร์อ้างอิงสินค้า', error);
+      toast('ลบสินค้าไม่ได้เพราะมีประวัติออเดอร์ กรุณาซ่อนสินค้าแทน');
+      return;
+    }
+    return reportBackendError('ลบสินค้าไม่สำเร็จ', error);
+  }
+
+  cart = cart.filter(item => item.id !== id);
+  favorites = favorites.filter(favoriteId => favoriteId !== id);
+  expandedProductIds.delete(id);
+  const productIndex = products.findIndex(product => product.id === id);
+  if (productIndex !== -1) products.splice(productIndex, 1);
+  saveFavorites();
+  updateCount();
+  logActivity('ลบสินค้า', `ลบ ${p.name}`);
+  save();
+  renderProducts();
+  renderFavorites();
+  renderOrders();
+
+  let imageCleanupFailed = false;
+  if (p.imagePath) {
+    try {
+      const {error} = await supabaseClient.storage.from(IMAGE_BUCKET).remove([p.imagePath]);
+      if (error) throw error;
+    } catch(error) {
+      imageCleanupFailed = true;
+      reportBackendError('ลบสินค้าแล้ว แต่ลบรูปสินค้าไม่สำเร็จ', error);
+    }
+  }
+
+  try {
+    await loadProductsFromDatabase();
+    renderFavorites();
+    if ($('cart').classList.contains('active')) renderCart();
+    renderOrders();
+  } catch(error) {
+    return reportBackendError('ลบสินค้าแล้ว แต่โหลดรายการสินค้าไม่สำเร็จ', error);
+  }
+  if (!imageCleanupFailed) toast(`ลบ ${p.name} แล้ว`);
 }
 
 async function addPromotion() {
@@ -2674,7 +2860,7 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=46', {updateViaCache:'none'}).then(registration => {
+    navigator.serviceWorker.register('./sw.js?v=54', {updateViaCache:'none'}).then(registration => {
       registration.update();
       if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
     }).catch(error => console.error('Service worker registration failed', error));
