@@ -2834,6 +2834,19 @@ header h1{
   .top-right-actions{
     top:14px
   }
+  #chat.chat-page.page.active{
+    position:fixed;
+    top:118px;
+    right:0;
+    bottom:calc(94px + env(safe-area-inset-bottom));
+    left:0;
+    width:min(100%,640px);
+    height:auto;
+    min-height:0;
+    margin:0 auto;
+    padding:18px 22px 12px;
+    z-index:1
+  }
 }
 #backendStatus{
   position:relative;

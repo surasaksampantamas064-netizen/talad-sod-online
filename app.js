@@ -2731,9 +2731,38 @@ async function sendMessage() {
   chatSending = true;
   updateChatAccess();
   try {
-    const {data, error} = await supabaseClient.functions.invoke('market-chat', {
-      body:{messages:chatHistory.slice(-12)}
-    });
+    
+const {
+  data: { session },
+  error: sessionError
+} = await supabaseClient.auth.getSession();
+
+if (sessionError || !session) {
+  chatSending = false;
+  updateChatAccess();
+  toast('กรุณาเข้าสู่ระบบก่อนใช้งาน AI');
+  return;
+}
+
+const conversation = chatHistory
+  .slice(-12)
+  .map(item =>
+    `${item.role === 'user' ? 'ผู้ใช้' : 'AI'}: ${item.content}`
+  )
+  .join('\n');
+  console.log('AI conversation length:', conversation.length);
+  console.log('AI conversation:', conversation);
+
+const { data, error } =
+  await supabaseClient.functions.invoke('market-chat', {
+    body: {
+      message: conversation
+    },
+    headers: {
+      Authorization: `Bearer ${session.access_token}`
+    }
+  });
+
     if (error) throw error;
     if (!data || typeof data.reply !== 'string' || !data.reply.trim()) {
       throw new Error('Edge Function ไม่ได้ส่งคำตอบกลับมา');
@@ -2860,7 +2889,7 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=54', {updateViaCache:'none'}).then(registration => {
+    navigator.serviceWorker.register('./sw.js?v=55', {updateViaCache:'none'}).then(registration => {
       registration.update();
       if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
     }).catch(error => console.error('Service worker registration failed', error));
