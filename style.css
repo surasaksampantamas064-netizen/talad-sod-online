@@ -2465,7 +2465,10 @@ header p{
   font-size:16px
 }
 #chat.chat-page #messages p{
+  flex:none;
   max-width:88%;
+  white-space:pre-line;
+  overflow-wrap:anywhere;
   margin:0;
   padding:12px 15px;
   border:1px solid var(--border);
@@ -3389,7 +3392,7 @@ header h1{
   min-width:0;
   padding:11px 12px;
   border:1px solid var(--border);
-  border-radius:14px
+  border-radius:34px
 }
 .checkout-payment-card .payment-option.selected{border:2px solid #2f8153;background:#f1f8ef}
 .checkout-payment-card .payment-option input{flex:none;margin:2px 0 0}
@@ -3402,7 +3405,7 @@ header h1{
   min-height:48px;
   margin:0;
   padding:10px 12px;
-  border-radius:15px;
+  border-radius:35px;
   font-size:13px;
   font-weight:700
 }
