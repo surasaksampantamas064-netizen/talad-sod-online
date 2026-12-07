@@ -1824,6 +1824,10 @@ body.settings-open > #floatingCart{
   background:#263b2b;
   color:#b8e3bd
 }
+:root[data-theme="dark"] .home-order-status-badge{
+  background:#263b2b;
+  color:#b8e3bd
+}
 .eta-control {
   display:flex;
   align-items:center;
@@ -2719,6 +2723,49 @@ header h1{
   background:transparent;
   color:var(--text-muted);
   font-size:14px
+}
+.home-order-status{
+  margin:0 0 16px;
+  padding:12px;
+  border:1px solid var(--border);
+  border-radius:18px;
+  background:var(--surface);
+  box-shadow:0 4px 14px rgba(31,59,35,.08)
+}
+.home-order-list{
+  display:grid;
+  gap:8px
+}
+.home-order-card{
+  min-width:0;
+  padding:10px 12px;
+  border-radius:12px;
+  background:var(--surface-muted)
+}
+.home-order-card-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px
+}
+.home-order-status-badge{
+  flex:none;
+  padding:4px 9px;
+  border-radius:14px;
+  background:#edf7ed;
+  color:#176b25;
+  font-size:13px;
+  font-weight:700
+}
+.home-order-card p{
+  margin:6px 0 0;
+  color:var(--text-muted);
+  font-size:13px
+}
+.home-order-card small{
+  display:block;
+  margin-top:5px;
+  color:var(--text-muted)
 }
 .service-grid{
   display:grid;

@@ -442,6 +442,7 @@ async function loadDeliveryZonesFromDatabase() {
 async function loadOrdersFromDatabase() {
   if (!currentUser) {
     orders = [];
+    renderHomeOrderStatus();
     return;
   }
   const {data, error} = await supabaseClient
@@ -488,6 +489,27 @@ async function loadOrdersFromDatabase() {
       items
     };
   });
+  renderHomeOrderStatus();
+}
+
+function renderHomeOrderStatus() {
+  const section = $('homeOrderStatus');
+  if (!section) return;
+
+  const latestOrders = currentUser
+    ? orders.filter(order => order.userId === currentUser.id).slice(0, 3)
+    : [];
+  section.hidden = latestOrders.length === 0;
+  $('homeOrderList').innerHTML = latestOrders.map(order => `
+    <article class="home-order-card">
+      <div class="home-order-card-heading">
+        <strong>ออเดอร์ #${order.id}</strong>
+        <span class="home-order-status-badge">${esc(ST[order.status] || order.status)}</span>
+      </div>
+      <p>${order.items.map(item => `${esc(item.name)} × ${esc(item.actual != null ? item.actual : item.qty)} ${esc(item.unit)}`).join(', ')}</p>
+      ${orderEta(order) ? `<small>${esc(orderEta(order))}</small>` : ''}
+    </article>
+  `).join('');
 }
 
 async function refreshCurrentProfile() {
@@ -658,6 +680,7 @@ async function syncAuthSession(session) {
     $('contactFormStatus').textContent = '';
     savedAddress = null;
     orders = [];
+    renderHomeOrderStatus();
     adminMode = false;
     updateAccountButton();
     try { await loadDeliveryZonesFromDatabase(); }
@@ -1145,6 +1168,7 @@ function showPage(page, productIds = null) {
   if (pageId === 'cart') renderCart();
   if (pageId === 'checkout') renderCheckout();
   if (pageId === 'orders') renderOrders();
+  if (pageId === 'home') renderHomeOrderStatus();
   if (pageId === 'favorites') renderFavorites();
   if (pageId === 'settings') renderAccountPage();
   if (pageId === 'contact') {
@@ -2022,7 +2046,8 @@ async function confirmOrder() {
   } catch(error) {
     reportBackendError('สร้างออเดอร์แล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ', error);
   }
-  openOrders(false);
+  showPage('home');
+  $('homeOrderStatus').scrollIntoView({behavior:'smooth', block:'start'});
   toast(`สร้างออเดอร์ #${orderId} สำเร็จ`);
 }
 
