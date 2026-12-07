@@ -2769,7 +2769,7 @@ const conversation = chatHistory
 const { data, error } =
   await supabaseClient.functions.invoke('market-chat', {
     body: {
-      message: t
+      messages: chatHistory.slice(-8)
     },
     headers: {
       Authorization: `Bearer ${session.access_token}`
