@@ -2620,6 +2620,16 @@ header h1{
   margin:-78px -22px 18px;
   padding:88px 22px 0
 }
+body:has(#home.active) > header{
+  display:none
+}
+body:has(#home.active) #home{
+  min-height:100dvh
+}
+body:has(#home.active) .home-hero{
+  margin:0 -22px 18px;
+  padding:0 22px
+}
 .home-hero .search-bar{
   height:58px;
   margin:0 0 16px;

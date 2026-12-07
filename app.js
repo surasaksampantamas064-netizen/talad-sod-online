@@ -2932,7 +2932,7 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=60', {updateViaCache:'none'}).then(registration => {
+    navigator.serviceWorker.register('./sw.js?v=62', {updateViaCache:'none'}).then(registration => {
       registration.update();
       if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
     }).catch(error => console.error('Service worker registration failed', error));
