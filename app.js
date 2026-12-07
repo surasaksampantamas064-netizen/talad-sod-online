@@ -497,7 +497,7 @@ function renderHomeOrderStatus() {
   if (!section) return;
 
   const latestOrders = currentUser
-    ? orders.filter(order => order.userId === currentUser.id).slice(0, 3)
+    ? orders.filter(order => order.userId === currentUser.id).slice(0, 1)
     : [];
   section.hidden = latestOrders.length === 0;
   $('homeOrderList').innerHTML = latestOrders.map(order => `
@@ -1587,8 +1587,11 @@ function renderProducts() {
       </button>
       <h3>${esc(p.name)}</h3>
       <div class="product-card-footer">
-        <p>฿ ${p.price} / ${esc(p.unit)}</p>
-        <button class="product-add-button" ${p.stock <= 0 || isProductExpired(p) ? 'disabled' : ''} onclick="addToCartFromProducts(${p.id})" aria-label="เพิ่ม ${esc(p.name)} ลงตะกร้า">+</button>
+        <div class="product-card-info">
+          <p>฿ ${p.price} / ${esc(p.unit)}</p>
+          <small class="product-stock">คงเหลือ ${getAvailableStock(p).toLocaleString('th-TH', {maximumFractionDigits:2})} ${esc(p.unit)}</small>
+        </div>
+        <button class="product-add-button" ${getAvailableStock(p) <= 0 || isProductExpired(p) ? 'disabled' : ''} onclick="addToCartFromProducts(${p.id})" aria-label="เพิ่ม ${esc(p.name)} ลงตะกร้า">+</button>
       </div>
     </article>`).join('') : '<p class="empty-products">ไม่พบสินค้าที่ค้นหา ลองคำอื่นดูนะครับ</p>';
   const bestSellers = list.filter(p => BEST_SELLER_IDS.includes(p.id));
@@ -1597,6 +1600,23 @@ function renderProducts() {
   $('homeNoProducts').hidden = list.length > 0;
   $('products').innerHTML = productsMarkup(shopList);
   updateFavoriteCount();
+}
+
+function getAvailableStock(product) {
+  const cartItem = cart.find(item => item.id === product.id);
+  return Math.max(0, r2(Number(product.stock) - (cartItem ? cartItem.qty : 0)));
+}
+
+function renderProductAvailability() {
+  renderProducts();
+  renderFavorites();
+  if ($('detail').classList.contains('active')) {
+    const product = byId(selected);
+    if (product) {
+      $('detailDesc').textContent = product.desc +
+        ` (เหลือ ${getAvailableStock(product).toLocaleString('th-TH', {maximumFractionDigits:2})} ${product.unit})`;
+    }
+  }
 }
 
 function isFavorite(id) {
@@ -1647,8 +1667,11 @@ function renderFavorites() {
       </button>
       <h3>${esc(p.name)}</h3>
       <div class="product-card-footer">
-        <p>฿ ${p.price} / ${esc(p.unit)}</p>
-        <button class="product-add-button" ${p.stock <= 0 || isProductExpired(p) ? 'disabled' : ''} onclick="addToCartFromProducts(${p.id})" aria-label="เพิ่ม ${esc(p.name)} ลงตะกร้า">+</button>
+        <div class="product-card-info">
+          <p>฿ ${p.price} / ${esc(p.unit)}</p>
+          <small class="product-stock">คงเหลือ ${getAvailableStock(p).toLocaleString('th-TH', {maximumFractionDigits:2})} ${esc(p.unit)}</small>
+        </div>
+        <button class="product-add-button" ${getAvailableStock(p) <= 0 || isProductExpired(p) ? 'disabled' : ''} onclick="addToCartFromProducts(${p.id})" aria-label="เพิ่ม ${esc(p.name)} ลงตะกร้า">+</button>
       </div>
     </article>`).join('') : '';
 }
@@ -1668,7 +1691,8 @@ function viewProduct(id) {
   $('detailPic').querySelector('img,.emo').style.maxWidth = '250px';
   $('detailName').textContent = p.name;
   $('detailPrice').textContent = `${p.price} บาท/${p.unit}`;
-  $('detailDesc').textContent = p.desc + ` (เหลือ ${p.stock} ${p.unit})`;
+  $('detailDesc').textContent = p.desc +
+    ` (เหลือ ${getAvailableStock(p).toLocaleString('th-TH', {maximumFractionDigits:2})} ${p.unit})`;
   $('detailNote').textContent = isProductExpired(p) ? 'สินค้าหมดอายุ ไม่สามารถสั่งซื้อได้'
     : (p.w ? 'สั่งแบบประมาณ ราคาจริงคิดตามน้ำหนักที่ชั่งจริง' : '');
   updateDetailFavoriteButton();
@@ -1691,13 +1715,16 @@ function addToCart(id, n) {
   }
   const it = cart.find(i => i.id === id);
   const want = r2((it ? it.qty : 0) + n);
-  if (want > p.stock) { toast(`${p.name} เหลือ ${p.stock} ${p.unit}`); return false; }
+  if (want > p.stock) { toast(`${p.name} เหลือ ${getAvailableStock(p)} ${p.unit}`); return false; }
   if (it) it.qty = want; else cart.push({id, qty:n});
-  updateCount(); toast(`เพิ่ม ${p.name} แล้ว`); return true;
+  updateCount();
+  renderProductAvailability();
+  toast(`เพิ่ม ${p.name} แล้ว`);
+  return true;
 }
 
 function addToCartFromProducts(id) {
-  if (addToCart(id)) renderProducts();
+  addToCart(id);
 }
 
 function changeProductQty(id, dir) {
@@ -1712,7 +1739,7 @@ function changeProductQty(id, dir) {
     it.qty = next;
   }
   updateCount();
-  renderProducts();
+  renderProductAvailability();
   if ($('cart').classList.contains('active')) renderCart();
 }
 
@@ -1720,7 +1747,7 @@ function removeProductFromCart(id) {
   const p = byId(id);
   cart = cart.filter(i => i.id !== id);
   updateCount();
-  renderProducts();
+  renderProductAvailability();
   if ($('cart').classList.contains('active')) renderCart();
   toast(`ลบ ${p.name} จากตะกร้าแล้ว`);
 }
@@ -1753,12 +1780,12 @@ const next = r2(it.qty + dir * step(p));
       it.qty = next;
       if (it.qty <= 0) cart = cart.filter(i => i.id !== id);
   updateCount(); 
-  renderProducts();
+  renderProductAvailability();
   renderCart();
 }
 
 function removeItem(id) { cart = cart.filter(i => i.id !== id); updateCount(); 
-  renderProducts();
+  renderProductAvailability();
   renderCart(); 
 }
 
@@ -1774,6 +1801,11 @@ function renderCart() {
         <button class="quantity-button" onclick="changeQty(${p.id},-1)" aria-label="ลดจำนวน ${esc(p.name)}">−</button>
         <strong>${esc(qtyText(p,i.qty))}</strong>
         <button class="quantity-button" onclick="changeQty(${p.id},1)" aria-label="เพิ่มจำนวน ${esc(p.name)}">+</button>
+        <button class="cart-remove-button" type="button" onclick="removeProductFromCart(${p.id})" aria-label="ลบ ${esc(p.name)} ออกจากตะกร้า" title="ลบสินค้า">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6m4-6v6"/>
+          </svg>
+        </button>
       </div>
     </article>`;
   }).join('') : '<p>ยังไม่มีสินค้าในตะกร้า</p>';
@@ -2932,7 +2964,7 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=62', {updateViaCache:'none'}).then(registration => {
+    navigator.serviceWorker.register('./sw.js?v=72', {updateViaCache:'none'}).then(registration => {
       registration.update();
       if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
     }).catch(error => console.error('Service worker registration failed', error));
