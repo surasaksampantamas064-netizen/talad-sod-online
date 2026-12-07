@@ -2045,6 +2045,7 @@ function renderOrders() {
     <div>${esc(i.name)} ${i.actual != null ? i.actual : i.qty} ${i.unit} × ${i.price}${i.actual != null ? ' (ชั่งจริง)' : ''}</div>`).join('')}
     <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
     <div class="order-status">สถานะ: ${ST[o.status]}${orderEta(o) ? ' • ' + orderEta(o) : ''}</div>
+    ${o.status === 'pending' ? `<div class="order-actions"><button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button></div>` : ''}
     </div>`).join('') : '<div class="order-empty"><span aria-hidden="true">📦</span><strong>ยังไม่มีออเดอร์</strong><small>ออเดอร์ที่คุณสั่งซื้อจะปรากฏที่นี่</small></div>');
     return;
   }
@@ -2675,9 +2676,14 @@ async function deleteDeliveryZone(zoneId) {
 }
 
 async function cancelOrder(oid) {
-  if (!requireAdminAction()) return;
   const o = orders.find(x => x.id === oid);
   if (!o || o.status === 'cancelled') return;
+  const isAdmin = currentUser && currentUser.role === 'admin';
+  const isOwnPendingOrder = currentUser && o.userId === currentUser.id && o.status === 'pending';
+  if (!isAdmin && !isOwnPendingOrder) {
+    toast('ยกเลิกได้เฉพาะออเดอร์ของคุณที่ร้านยังไม่ยืนยัน');
+    return;
+  }
   if (!confirm(`ยกเลิกออเดอร์ #${oid} และคืนสินค้าเข้าสต็อกหรือไม่?`)) return;
   try {
     const {error} = await supabaseClient.rpc('market_cancel_order', {p_order_id:oid});
@@ -2713,7 +2719,14 @@ function say(who, t) {
   const p = document.createElement('p');
   p.className = `chat-message ${who === 'คุณ' ? 'user-message' : 'assistant-message'}`;
   p.textContent = t;
-  $('messages').appendChild(p); $('messages').scrollTop = 1e5;
+  const box = $('messages');
+  box.appendChild(p);
+  if (who === 'คุณ') {
+    box.scrollTop = 1e5;
+  } else {
+    // ข้อความของ AI: เลื่อนให้เห็นหัวข้อความก่อน (ไม่เลื่อนข้ามไปท้ายข้อความ)
+    box.scrollTop += p.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+  }
 }
 
 async function sendMessage() {
@@ -2756,7 +2769,7 @@ const conversation = chatHistory
 const { data, error } =
   await supabaseClient.functions.invoke('market-chat', {
     body: {
-      message: conversation
+      message: t
     },
     headers: {
       Authorization: `Bearer ${session.access_token}`
