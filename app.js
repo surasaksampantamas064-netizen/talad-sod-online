@@ -214,7 +214,7 @@ let cart = [],
       orderQuery = '',
       orderFilter = 'ทั้งหมด',
       adminView = 'dashboard',
-      productEditorView = 'list',
+      adminManagementView = 'list',
       expandedProductIds = new Set(),
       historyQuery = '',
       activityLog = [],
@@ -1301,10 +1301,10 @@ async function setAdminView(view) {
   }
 }
 
-function setProductEditorView(view) {
+function setAdminManagementView(view) {
   if (!requireAdminAction()) return;
-  if (view !== 'list' && view !== 'add') return;
-  productEditorView = view;
+  if (!['list','add','deliveryZones','coupons'].includes(view)) return;
+  adminManagementView = view;
   renderOrders();
 }
 
@@ -2090,13 +2090,17 @@ function renderOrders() {
   const bestSeller = Object.entries(productSales).sort((a,b) => b[1] - a[1])[0];
   const preparing = orders.filter(o => ['pending','confirmed','preparing','weighed'].includes(o.status)).length;
   const lowStock = products.filter(p => p.stock <= 5).length;
-  const statusOptions = ['ทั้งหมด', ...Object.keys(ST).map(s => ST[s])];
-  const filtered = orders.filter(o => {
+  const statusOptions = ['ทั้งหมด', ...Object.keys(ST)
+    .filter(status => status !== 'delivered' && status !== 'cancelled')
+    .map(status => ST[status])];
+  const visibleOrders = orders.filter(o => o.status !== 'cancelled' && o.status !== 'delivered');
+  const filtered = visibleOrders.filter(o => {
     const statusLabel = ST[o.status];
     const haystack = `${o.id} ${o.name} ${o.phone} ${o.address} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
     return (orderFilter === 'ทั้งหมด' || statusLabel === orderFilter) &&
       (!orderQuery || haystack.includes(orderQuery.toLowerCase()));
   });
+  const visibleOrderCount = visibleOrders.length;
 
   $('orderList').innerHTML = `
     <div class="admin-shell">
@@ -2120,7 +2124,7 @@ function renderOrders() {
         : adminView === 'contact' ? renderAdminContact()
         : `
       <div class="admin-stats">
-        <div class="admin-stat"><span>ออเดอร์ทั้งหมด</span><strong>${orders.length}</strong></div>
+        <div class="admin-stat"><span>ออเดอร์ที่กำลังดำเนินการ</span><strong>${visibleOrderCount}</strong></div>
         <div class="admin-stat"><span>รอดำเนินการ</span><strong>${preparing}</strong></div>
         <div class="admin-stat"><span>ยอดขายโดยประมาณ</span><strong>${money(revenue)}</strong></div>
         <div class="admin-stat"><span>สินค้าสต็อกต่ำ</span><strong>${lowStock}</strong></div>
@@ -2165,17 +2169,19 @@ function renderOrders() {
               <div class="order-status">${orderEta(o)}</div>
             ` : ''}
           </div>
-        `).join('') : '<p>ไม่พบออเดอร์ตามตัวกรอง</p>'}
+        `).join('') : '<p>ไม่พบออเดอร์ที่ยังดำเนินการตามตัวกรอง</p>'}
       </div>
       <div class="panel stock-panel" id="productManagement">
         <h2>📦 จัดการสต็อกสินค้า</h2>
         <div class="product-editor-layout">
-          <div class="product-editor-nav" role="group" aria-label="เลือกการจัดการสินค้า">
-            <button type="button" class="${productEditorView === 'list' ? '' : 'secondary'}" aria-pressed="${productEditorView === 'list'}" onclick="setProductEditorView('list')">📝 แก้ไขรายการสินค้า (${products.length} รายการ)</button>
-            <button type="button" class="${productEditorView === 'add' ? '' : 'secondary'}" aria-pressed="${productEditorView === 'add'}" onclick="setProductEditorView('add')">➕ เพิ่มสินค้าใหม่</button>
+          <div class="product-editor-nav" role="group" aria-label="เลือกการจัดการ">
+            <button type="button" class="${adminManagementView === 'list' ? '' : 'secondary'}" aria-pressed="${adminManagementView === 'list'}" onclick="setAdminManagementView('list')">📝 แก้ไขรายการสินค้า (${products.length} รายการ)</button>
+            <button type="button" class="${adminManagementView === 'add' ? '' : 'secondary'}" aria-pressed="${adminManagementView === 'add'}" onclick="setAdminManagementView('add')">➕ เพิ่มสินค้าใหม่</button>
+            <button type="button" class="${adminManagementView === 'deliveryZones' ? '' : 'secondary'}" aria-pressed="${adminManagementView === 'deliveryZones'}" onclick="setAdminManagementView('deliveryZones')">📍 โซนจัดส่ง</button>
+            <button type="button" class="${adminManagementView === 'coupons' ? '' : 'secondary'}" aria-pressed="${adminManagementView === 'coupons'}" onclick="setAdminManagementView('coupons')">🎟️ จัดการคูปอง</button>
           </div>
           <section class="product-editor-content">
-            ${productEditorView === 'list' ? `
+            ${adminManagementView === 'list' ? `
               <h3>รายการสินค้าทั้งหมด (${products.length})</h3>
               ${products.length ? `<div class="stock-grid">
                 ${products.map(p => `
@@ -2196,7 +2202,7 @@ function renderOrders() {
                   </details>
                 `).join('')}
               </div>` : '<p>ยังไม่มีสินค้า</p>'}
-            ` : `
+            ` : adminManagementView === 'add' ? `
               <h3>รายละเอียดสินค้าใหม่</h3>
               <div class="admin-toolbar">
                 <input id="newProductName" placeholder="ชื่อสินค้า">
@@ -2209,46 +2215,44 @@ function renderOrders() {
                 <label><input id="newProductWeight" type="checkbox"> ขายตามน้ำหนัก</label>
                 <button onclick="addProduct()">เพิ่มสินค้า</button>
               </div>
+            ` : adminManagementView === 'deliveryZones' ? `
+              <h3>📍 จัดการโซนจัดส่ง</h3>
+              <p class="note">กำหนดค่าจัดส่งตามรหัสไปรษณีย์ ระบบจะคำนวณค่าจัดส่งจากโซนในฐานข้อมูล</p>
+              <div class="admin-toolbar">
+                <input id="newDeliveryZoneName" placeholder="ชื่อโซน">
+                <input id="newDeliveryZonePostcodes" placeholder="รหัสไปรษณีย์ 5 หลัก คั่นด้วยจุลภาค">
+                <input id="newDeliveryZoneFee" type="number" min="0" step="0.01" placeholder="ค่าจัดส่ง (บาท)">
+                <button onclick="saveDeliveryZone()">เพิ่มโซน</button>
+              </div>
+              ${deliveryZones.length ? deliveryZones.map(zone => `
+                <div class="order-actions delivery-zone-row">
+                  <input id="deliveryZoneName${zone.id}" value="${esc(zone.name)}" aria-label="ชื่อโซน ${esc(zone.name)}">
+                  <input id="deliveryZonePostcodes${zone.id}" value="${esc(zone.postalCodes.join(', '))}" aria-label="รหัสไปรษณีย์โซน ${esc(zone.name)}">
+                  <input id="deliveryZoneFee${zone.id}" type="number" min="0" step="0.01" value="${zone.fee}" aria-label="ค่าจัดส่งโซน ${esc(zone.name)}">
+                  <label><input id="deliveryZoneActive${zone.id}" type="checkbox" ${zone.active ? 'checked' : ''}> เปิดใช้งาน</label>
+                  <button onclick="saveDeliveryZone(${zone.id})">บันทึก</button>
+                  <button class="danger" onclick="deleteDeliveryZone(${zone.id})">ลบ</button>
+                </div>
+              `).join('') : '<p>ยังไม่มีโซนจัดส่ง — เพิ่มโซนพร้อมรหัสไปรษณีย์และค่าจัดส่งก่อนเปิดรับออเดอร์</p>'}
+            ` : `
+              <h3>🎟️ จัดการคูปอง</h3>
+              <div class="admin-toolbar">
+                <input id="newCouponCode" placeholder="รหัส เช่น FRESH10">
+                <select id="newCouponKind"><option value="percent">เปอร์เซ็นต์</option><option value="fixed">จำนวนเงิน</option></select>
+                <input id="newCouponValue" type="number" min="0.01" step="0.01" placeholder="ส่วนลด">
+                <input id="newCouponMin" type="number" min="0" step="0.01" placeholder="ยอดขั้นต่ำ">
+                <button onclick="addPromotion()">เพิ่มคูปอง</button>
+              </div>
+              ${promotions.length ? promotions.map(p => `<div class="order-actions">
+                <b>${esc(p.code)}</b> • ${p.kind === 'percent' ? `${p.value}%` : money(p.value)}
+                • ขั้นต่ำ ${money(p.minSubtotal || 0)} • ${p.active ? 'เปิดใช้' : 'ปิดใช้'}
+                <button class="secondary" onclick="togglePromotion('${esc(p.code)}')">${p.active ? 'ปิด' : 'เปิด'}</button>
+                <button class="danger" onclick="removePromotion('${esc(p.code)}')">ลบ</button>
+              </div>`).join('') : '<p>ยังไม่มีคูปอง</p>'}
+              <p class="note">ข้อมูลคูปองบันทึกและจัดการผ่านฐานข้อมูล Supabase</p>
             `}
           </section>
         </div>
-      </div>
-      <div class="panel stock-panel">
-        <h2>📍 จัดการโซนจัดส่ง</h2>
-        <p class="note">กำหนดค่าจัดส่งตามรหัสไปรษณีย์ ระบบจะคำนวณค่าจัดส่งจากโซนในฐานข้อมูล</p>
-        <div class="admin-toolbar">
-          <input id="newDeliveryZoneName" placeholder="ชื่อโซน">
-          <input id="newDeliveryZonePostcodes" placeholder="รหัสไปรษณีย์ 5 หลัก คั่นด้วยจุลภาค">
-          <input id="newDeliveryZoneFee" type="number" min="0" step="0.01" placeholder="ค่าจัดส่ง (บาท)">
-          <button onclick="saveDeliveryZone()">เพิ่มโซน</button>
-        </div>
-        ${deliveryZones.length ? deliveryZones.map(zone => `
-          <div class="order-actions delivery-zone-row">
-            <input id="deliveryZoneName${zone.id}" value="${esc(zone.name)}" aria-label="ชื่อโซน ${esc(zone.name)}">
-            <input id="deliveryZonePostcodes${zone.id}" value="${esc(zone.postalCodes.join(', '))}" aria-label="รหัสไปรษณีย์โซน ${esc(zone.name)}">
-            <input id="deliveryZoneFee${zone.id}" type="number" min="0" step="0.01" value="${zone.fee}" aria-label="ค่าจัดส่งโซน ${esc(zone.name)}">
-            <label><input id="deliveryZoneActive${zone.id}" type="checkbox" ${zone.active ? 'checked' : ''}> เปิดใช้งาน</label>
-            <button onclick="saveDeliveryZone(${zone.id})">บันทึก</button>
-            <button class="danger" onclick="deleteDeliveryZone(${zone.id})">ลบ</button>
-          </div>
-        `).join('') : '<p>ยังไม่มีโซนจัดส่ง — เพิ่มโซนพร้อมรหัสไปรษณีย์และค่าจัดส่งก่อนเปิดรับออเดอร์</p>'}
-      </div>
-      <div class="panel stock-panel">
-        <h2>🎟️ จัดการคูปอง</h2>
-        <div class="admin-toolbar">
-          <input id="newCouponCode" placeholder="รหัส เช่น FRESH10">
-          <select id="newCouponKind"><option value="percent">เปอร์เซ็นต์</option><option value="fixed">จำนวนเงิน</option></select>
-          <input id="newCouponValue" type="number" min="0.01" step="0.01" placeholder="ส่วนลด">
-          <input id="newCouponMin" type="number" min="0" step="0.01" placeholder="ยอดขั้นต่ำ">
-          <button onclick="addPromotion()">เพิ่มคูปอง</button>
-        </div>
-        ${promotions.length ? promotions.map(p => `<div class="order-actions">
-          <b>${esc(p.code)}</b> • ${p.kind === 'percent' ? `${p.value}%` : money(p.value)}
-          • ขั้นต่ำ ${money(p.minSubtotal || 0)} • ${p.active ? 'เปิดใช้' : 'ปิดใช้'}
-          <button class="secondary" onclick="togglePromotion('${esc(p.code)}')">${p.active ? 'ปิด' : 'เปิด'}</button>
-          <button class="danger" onclick="removePromotion('${esc(p.code)}')">ลบ</button>
-        </div>`).join('') : '<p>ยังไม่มีคูปอง</p>'}
-        <p class="note">ข้อมูลคูปองบันทึกและจัดการผ่านฐานข้อมูล Supabase</p>
       </div>
       `}
     </div>`;
@@ -2257,6 +2261,7 @@ function renderOrders() {
 
 function renderAdminHistory() {
   const history = orders.filter(o => {
+    if (o.status !== 'delivered') return false;
     const haystack = `${o.id} ${o.name} ${o.phone} ${o.address} ${ST[o.status]} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
     return !historyQuery || haystack.includes(historyQuery.toLowerCase());
   });
@@ -2927,7 +2932,7 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=55', {updateViaCache:'none'}).then(registration => {
+    navigator.serviceWorker.register('./sw.js?v=60', {updateViaCache:'none'}).then(registration => {
       registration.update();
       if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
     }).catch(error => console.error('Service worker registration failed', error));

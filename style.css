@@ -491,7 +491,7 @@ input,select,textarea{
 }
 #orders{
   margin:18px auto;
-  padding:18px;
+  padding:18px 18px calc(130px + env(safe-area-inset-bottom));
   border:1px solid var(--border);
   border-radius:16px;
   background:var(--surface);

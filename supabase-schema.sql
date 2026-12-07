@@ -642,9 +642,20 @@ declare
   v_order public.market_orders%rowtype;
   v_item public.market_order_items%rowtype;
 begin
-  if not public.market_is_admin() then raise exception 'Admin access required'; end if;
   select * into v_order from public.market_orders where id = p_order_id for update;
-  if not found or v_order.status = 'cancelled' then return; end if;
+  if not found then return; end if;
+
+  if not public.market_is_admin() then
+    if v_order.user_id is distinct from auth.uid() then
+      raise exception 'Order unavailable';
+    end if;
+    if v_order.status = 'cancelled' then return; end if;
+    if v_order.status <> 'pending' then
+      raise exception 'Only pending orders can be cancelled';
+    end if;
+  elsif v_order.status = 'cancelled' then
+    return;
+  end if;
 
   for v_item in select * from public.market_order_items where order_id = p_order_id
   loop
