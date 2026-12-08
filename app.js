@@ -1301,6 +1301,13 @@ async function setAdminView(view) {
   }
 }
 
+async function showPendingAdminOrders() {
+  orderQuery = '';
+  orderFilter = ST.pending;
+  await setAdminView('dashboard');
+  $('adminOrderToolbar')?.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
 function setAdminManagementView(view) {
   if (!requireAdminAction()) return;
   if (!['list','add','deliveryZones','coupons'].includes(view)) return;
@@ -2147,7 +2154,7 @@ function renderOrders() {
         <button class="${adminView === 'reports' ? '' : 'secondary'}" onclick="setAdminView('reports')">📈 รายงานยอดขาย</button>
         <button class="${adminView === 'notifications' ? '' : 'secondary'}" onclick="setAdminView('notifications')">🔔 แจ้งเตือน <span class="notification-badge" data-notification-badge ${unreadNotificationCount ? '' : 'hidden'}>${unreadNotificationCount}</span></button>
         <button class="${adminView === 'contact' ? '' : 'secondary'}" onclick="setAdminView('contact')">✉ ติดต่อร้าน</button>
-        <button class="secondary" type="button" onclick="setAdminView('dashboard').then(()=>document.getElementById('productManagement')?.scrollIntoView({behavior:'smooth',block:'start'}))">📦 จัดการสินค้า</button>
+        <button class="secondary" type="button" onclick="showPendingAdminOrders()">✅ ยืนยันสถานะออเดอร์</button>
       </div>
       ${adminView === 'history' ? renderAdminHistory()
         : adminView === 'members' ? renderAdminMembers()
@@ -2166,7 +2173,7 @@ function renderOrders() {
         <div class="report-card">ยอดเดือนนี้<strong>${money(monthRevenue)}</strong></div>
         <div class="report-card">ขายดีสุด<strong>${bestSeller ? `${esc(bestSeller[0])} (${bestSeller[1]})` : 'ยังไม่มีข้อมูล'}</strong></div>
       </div>
-      <div class="admin-toolbar">
+      <div class="admin-toolbar" id="adminOrderToolbar">
         <input id="orderSearch" value="${esc(orderQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ชื่อ ลูกค้า หรือสินค้า" oninput="orderQuery=this.value;renderOrders()">
         <select onchange="orderFilter=this.value;renderOrders()">
           ${statusOptions.map(s => `<option ${s === orderFilter ? 'selected' : ''}>${s}</option>`).join('')}
