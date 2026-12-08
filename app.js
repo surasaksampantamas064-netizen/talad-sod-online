@@ -1301,9 +1301,9 @@ async function setAdminView(view) {
   }
 }
 
-async function showPendingAdminOrders() {
+async function showActiveAdminOrders() {
   orderQuery = '';
-  orderFilter = ST.pending;
+  orderFilter = 'ทั้งหมด';
   await setAdminView('dashboard');
   $('adminOrderToolbar')?.scrollIntoView({behavior:'smooth', block:'start'});
 }
@@ -2154,7 +2154,7 @@ function renderOrders() {
         <button class="${adminView === 'reports' ? '' : 'secondary'}" onclick="setAdminView('reports')">📈 รายงานยอดขาย</button>
         <button class="${adminView === 'notifications' ? '' : 'secondary'}" onclick="setAdminView('notifications')">🔔 แจ้งเตือน <span class="notification-badge" data-notification-badge ${unreadNotificationCount ? '' : 'hidden'}>${unreadNotificationCount}</span></button>
         <button class="${adminView === 'contact' ? '' : 'secondary'}" onclick="setAdminView('contact')">✉ ติดต่อร้าน</button>
-        <button class="secondary" type="button" onclick="showPendingAdminOrders()">✅ ยืนยันสถานะออเดอร์</button>
+        <button class="secondary" type="button" onclick="showActiveAdminOrders()">🚚 ติดตามสถานะออเดอร์</button>
       </div>
       ${adminView === 'history' ? renderAdminHistory()
         : adminView === 'members' ? renderAdminMembers()
