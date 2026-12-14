@@ -479,17 +479,104 @@ async function loadOrdersFromDatabase() {
       couponCode:o.coupon_code || '',
       discount:Number(o.discount),
       est:Number(o.subtotal),
-      final:items.some(i => i.w && i.actual == null) ? null : Number(o.final_total),
+      final:(Boolean(o.quote_required) && o.accepted_quote_id == null) || items.some(i => i.w && i.actual == null) ? null : Number(o.final_total),
       status:o.status,
       etaMinutes:o.eta_minutes,
       etaStart:o.eta_start,
       pointsAwarded:Number(o.points_awarded),
+      quoteRequired:Boolean(o.quote_required),
+      acceptedQuoteId:o.accepted_quote_id == null ? null : Number(o.accepted_quote_id),
       createdAt:o.created_at,
       updatedAt:o.updated_at,
-      items
+      items,
+      quotes:[]
     };
   });
+
+  // Quote tables intentionally have no direct SELECT grants. Read each order's
+  // quote history through the owner/admin-checked RPC instead.
+  await Promise.all(orders.filter(order => order.quoteRequired).map(async order => {
+    const {data:quoteData, error:quoteError} = await supabaseClient.rpc(
+      'market_get_order_quotes', {p_order_id:order.id}
+    );
+    if (quoteError) throw quoteError;
+    order.quotes = Array.isArray(quoteData?.quotes) ? quoteData.quotes : [];
+  }));
+
   renderHomeOrderStatus();
+}
+
+function quoteStatusLabel(status) {
+  return ({
+    awaiting_customer:'รอลูกค้าตอบรับ',
+    accepted:'ลูกค้ายอมรับแล้ว',
+    rejected:'ลูกค้าปฏิเสธ',
+    expired:'หมดอายุ',
+    voided:'ยกเลิกใบเสนอราคา'
+  })[status] || status || 'ไม่ทราบสถานะ';
+}
+
+function renderOrderQuotes(order, adminView = false) {
+  const quotes = Array.isArray(order.quotes) ? order.quotes : [];
+  if (!quotes.length) {
+    return order.quoteRequired
+      ? '<div class="quote-panel"><small>ออเดอร์นี้ต้องรอใบเสนอราคาหลังร้านชั่งน้ำหนักสินค้า</small></div>'
+      : '';
+  }
+
+  const latestId = Number(quotes[0].id);
+  return `<section class="quote-panel" style="margin:12px 0;padding:12px;border:1px solid var(--border-color, #ddd);border-radius:12px">
+    <strong>ใบเสนอราคา${adminView ? ' / ประวัติ' : ''}</strong>
+    ${quotes.map(quote => {
+      const isLatest = Number(quote.id) === latestId;
+      const expiresAt = quote.expires_at ? new Date(quote.expires_at) : null;
+      const isLive = quote.status === 'awaiting_customer' && expiresAt && expiresAt.getTime() > Date.now();
+      const canRespond = !adminView && isLatest && isLive && order.status === 'weighed' && !order.acceptedQuoteId;
+      const displayStatus = quote.status === 'awaiting_customer' && expiresAt && expiresAt.getTime() <= Date.now()
+        ? 'expired'
+        : quote.status;
+      const itemsHtml = (quote.items || []).map(item => `
+        <div>${esc(item.name)} — ${esc(item.billable_quantity)} ${esc(item.unit || '')} × ${money(Number(item.unit_price) || 0)} = ${money(Number(item.line_total) || 0)}</div>
+      `).join('');
+      return `<div class="quote-revision" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color, #ddd)">
+        <div><b>ฉบับที่ ${esc(quote.revision)}</b> · ${esc(quoteStatusLabel(displayStatus))}</div>
+        ${itemsHtml}
+        <small>ยอดสินค้า ${money(Number(quote.subtotal) || 0)}${Number(quote.discount) ? ` − ส่วนลด ${money(Number(quote.discount))}` : ''} + ค่าจัดส่ง ${money(Number(quote.delivery_fee) || 0)}</small>
+        <p><b>ยอดสุทธิ ${money(Number(quote.final_total) || 0)}</b></p>
+        <small>หมดเขต: ${expiresAt && !Number.isNaN(expiresAt.getTime()) ? esc(expiresAt.toLocaleString('th-TH')) : 'ไม่ระบุ'}</small>
+        ${canRespond ? `<div class="order-actions" style="margin-top:8px">
+          <button type="button" onclick="respondToQuote(${Number(quote.id)},true)">ยอมรับใบเสนอราคา</button>
+          <button type="button" class="danger" onclick="respondToQuote(${Number(quote.id)},false)">ปฏิเสธ</button>
+        </div>` : ''}
+      </div>`;
+    }).join('')}
+  </section>`;
+}
+
+async function respondToQuote(quoteId, accept) {
+  if (!currentUser) return openAuth();
+  const actionText = accept ? 'ยอมรับ' : 'ปฏิเสธ';
+  if (!confirm(`ยืนยัน${actionText}ใบเสนอราคานี้หรือไม่?`)) return;
+  try {
+    const {data, error} = await supabaseClient.rpc('market_respond_to_quote', {
+      p_quote_id:quoteId,
+      p_accept:accept
+    });
+    if (error) throw error;
+    if (data === 'expired') {
+      toast('ใบเสนอราคาหมดอายุแล้ว กรุณาติดต่อร้าน');
+    } else if (data === 'accepted') {
+      toast('ยอมรับใบเสนอราคาเรียบร้อยแล้ว');
+    } else if (data === 'rejected') {
+      toast('ปฏิเสธใบเสนอราคาแล้ว');
+    } else {
+      toast('ระบบตอบกลับใบเสนอราคาแล้ว');
+    }
+    await loadOrdersFromDatabase();
+    renderOrders();
+  } catch(error) {
+    reportBackendError('ตอบกลับใบเสนอราคาไม่สำเร็จ', error);
+  }
 }
 
 function renderHomeOrderStatus() {
@@ -2107,6 +2194,7 @@ function renderOrders() {
     <small>${esc(o.address)} | ${esc(o.slot)} | ${esc(o.pay)} | ของหมด: ${o.sub === 'replace' ? 'แทนที่' : 'ตัดออก'}${o.chickenPrep ? ' | ไก่: ' + esc(o.chickenPrep) : ''}${o.couponCode ? ' | คูปอง ' + esc(o.couponCode) : ''}${o.note ? ' | ' + esc(o.note) : ''}</small>
     ${o.items.map(i => `
     <div>${esc(i.name)} ${i.actual != null ? i.actual : i.qty} ${i.unit} × ${i.price}${i.actual != null ? ' (ชั่งจริง)' : ''}</div>`).join('')}
+    ${renderOrderQuotes(o, false)}
     <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
     <div class="order-status">สถานะ: ${ST[o.status]}${orderEta(o) ? ' • ' + orderEta(o) : ''}</div>
     ${o.status === 'pending' ? `<div class="order-actions"><button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button></div>` : ''}
@@ -2189,6 +2277,7 @@ function renderOrders() {
               (i.w ? ` <span>ชั่งจริง</span> <input type="number" step="0.01" min="0" style="width:80px" value="${i.actual ?? ''}" onchange="setActual(${o.id},${k},this.value)"> ${i.unit}` :
               (i.actual != null ? ` → ชั่งจริง ${i.actual} ${i.unit}` : '') ) + '</div>'
             ).join('')}
+            ${renderOrderQuotes(o, true)}
             <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
             ${o.note ? `<small>หมายเหตุ: ${esc(o.note)}</small>` : ''}
             <div class="order-actions">
