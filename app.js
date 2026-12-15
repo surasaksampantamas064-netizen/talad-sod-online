@@ -150,13 +150,15 @@ const products = [
   }
 ];
 
-const ST = {pending:'รอยืนยัน',
-      confirmed:'ยืนยันแล้ว',
-      preparing:'กำลังเตรียม',
+const ST = {pending:'กำลังจัดเตรียม',
+      confirmed:'กำลังจัดเตรียม',
+      preparing:'กำลังจัดเตรียม',
       weighed:'ชั่งแล้ว',
       delivering:'กำลังจัดส่ง',
       delivered:'ส่งแล้ว',
       cancelled:'ยกเลิก'};
+const CUSTOMER_STATUS_OPTIONS = ['กำลังจัดเตรียม','ชั่งแล้ว','กำลังจัดส่ง','ส่งแล้ว'];
+const ADMIN_STATUS_VALUES = ['preparing','weighed','delivering','delivered'];
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, 
       c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -221,10 +223,11 @@ let cart = [],
       savedAddress = null,
       currentUser = null,
       authMode = 'login',
-      promotions = [],
+      coupons = [],
       deliveryZones = [],
       deliveryZonesReady = false,
       activeCouponCode = '',
+      couponMessageText = '',
       storeContact = null,
       contactMessages = [],
       storeNotifications = [],
@@ -396,20 +399,23 @@ async function loadProductsFromDatabase() {
   renderProducts();
 }
 
-async function loadPromotionsFromDatabase() {
+async function loadCouponsFromDatabase() {
   const {data, error} = await supabaseClient
-    .from('market_promotions')
+    .from('coupons')
     .select('*')
     .order('code');
   if (error) throw error;
-  promotions = data.map(p => ({
-    code:p.code,
-    kind:p.kind,
-    value:Number(p.value),
-    minSubtotal:Number(p.min_subtotal),
-    active:Boolean(p.active),
-    validFrom:p.valid_from || '',
-    validUntil:p.valid_until || ''
+  coupons = data.map(coupon => ({
+    id:coupon.id,
+    code:coupon.code,
+    kind:coupon.discount_type,
+    value:Number(coupon.discount_value),
+    minOrder:Number(coupon.min_order) || 0,
+    maxDiscount:coupon.max_discount == null ? null : Number(coupon.max_discount),
+    usageLimit:coupon.usage_limit == null ? null : Number(coupon.usage_limit),
+    usedCount:Number(coupon.used_count) || 0,
+    expiresAt:coupon.expires_at || '',
+    active:Boolean(coupon.is_active)
   }));
 }
 
@@ -464,6 +470,8 @@ async function loadOrdersFromDatabase() {
     }));
     return {
       id:Number(o.id),
+      orderDate:o.order_date,
+      orderNumber:Number(o.order_number),
       userId:o.user_id,
       name:o.customer_name,
       phone:o.customer_phone,
@@ -590,7 +598,7 @@ function renderHomeOrderStatus() {
   $('homeOrderList').innerHTML = latestOrders.map(order => `
     <article class="home-order-card">
       <div class="home-order-card-heading">
-        <strong>ออเดอร์ #${order.id}</strong>
+        <strong>ออเดอร์ #${displayOrderNumber(order)}</strong>
         <span class="home-order-status-badge">${esc(ST[order.status] || order.status)}</span>
       </div>
       <p>${order.items.map(item => `${esc(item.name)} × ${esc(item.actual != null ? item.actual : item.qty)} ${esc(item.unit)}`).join(', ')}</p>
@@ -844,7 +852,7 @@ async function initializeSupabase() {
   try {
     const {data, error} = await supabaseClient.auth.getSession();
     if (error) throw error;
-    await Promise.all([loadProductsFromDatabase(), loadPromotionsFromDatabase()]);
+    await Promise.all([loadProductsFromDatabase(), loadCouponsFromDatabase()]);
     databaseReady = true;
     setBackendStatus('เชื่อมต่อฐานข้อมูลแล้ว');
     await syncAuthSession(data.session);
@@ -957,7 +965,7 @@ function renderAccountPage() {
     const status = ST[order.status] || order.status;
     const date = order.createdAt ? new Date(order.createdAt).toLocaleDateString('th-TH') : '';
     return `<article class="account-order-item">
-      <div><strong>ออเดอร์ #${esc(order.id)}</strong><span>${esc(status || '')}</span></div>
+      <div><strong>ออเดอร์ #${esc(displayOrderNumber(order))}</strong><span>${esc(status || '')}</span></div>
       <small>${esc(date)}${date ? ' · ' : ''}${order.items.length} รายการ</small>
       <b>${money(estimatedOrderRevenue(order))}</b>
     </article>`;
@@ -1395,10 +1403,17 @@ async function showActiveAdminOrders() {
   $('adminOrderToolbar')?.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
-function setAdminManagementView(view) {
+async function setAdminManagementView(view) {
   if (!requireAdminAction()) return;
   if (!['list','add','deliveryZones','coupons'].includes(view)) return;
   adminManagementView = view;
+  if (view === 'coupons') {
+    try {
+      await loadCouponsFromDatabase();
+    } catch(error) {
+      return reportBackendError('โหลดรายการคูปองไม่สำเร็จ', error);
+    }
+  }
   renderOrders();
 }
 
@@ -1626,7 +1641,7 @@ function renderAdminNotifications() {
       ${storeNotifications.length ? `<div class="store-notification-list">${storeNotifications.map(item => `
         <article class="store-notification ${item.read_at ? 'read' : 'unread'}">
           <div><strong>${esc(item.message)}</strong><small>${formatDateTime(item.created_at)}</small></div>
-          ${item.related_order_id ? `<button type="button" onclick="setAdminView('dashboard')">เปิดคำสั่งซื้อ #${item.related_order_id}</button>` : ''}
+          ${item.related_order_id ? `<button type="button" onclick="setAdminView('dashboard')">เปิดคำสั่งซื้อ #${displayOrderNumber(orders.find(order => order.id === Number(item.related_order_id)) || {id:item.related_order_id})}</button>` : ''}
           ${!item.read_at ? `<button class="secondary" type="button" onclick="markStoreNotificationRead(${item.id})">อ่านแล้ว</button>` : ''}
         </article>`).join('')}</div>` : '<p class="history-empty">ยังไม่มีการแจ้งเตือน</p>'}
     </section>`;
@@ -1811,8 +1826,7 @@ function addToCart(id, n) {
   const want = r2((it ? it.qty : 0) + n);
   if (want > p.stock) { toast(`${p.name} เหลือ ${getAvailableStock(p)} ${p.unit}`); return false; }
   if (it) it.qty = want; else cart.push({id, qty:n});
-  updateCount();
-  renderProductAvailability();
+  refreshCartViews();
   toast(`เพิ่ม ${p.name} แล้ว`);
   return true;
 }
@@ -1832,18 +1846,21 @@ function changeProductQty(id, dir) {
   } else {
     it.qty = next;
   }
-  updateCount();
-  renderProductAvailability();
-  if ($('cart').classList.contains('active')) renderCart();
+  refreshCartViews();
 }
 
 function removeProductFromCart(id) {
   const p = byId(id);
   cart = cart.filter(i => i.id !== id);
+  refreshCartViews();
+  toast(`ลบ ${p.name} จากตะกร้าแล้ว`);
+}
+
+function refreshCartViews() {
   updateCount();
   renderProductAvailability();
   if ($('cart').classList.contains('active')) renderCart();
-  toast(`ลบ ${p.name} จากตะกร้าแล้ว`);
+  if ($('checkout').classList.contains('active')) renderCheckout();
 }
 
 function updateCount() {
@@ -1873,14 +1890,11 @@ const next = r2(it.qty + dir * step(p));
       if (next > p.stock) return toast(`${p.name} เหลือ ${p.stock} ${p.unit}`);
       it.qty = next;
       if (it.qty <= 0) cart = cart.filter(i => i.id !== id);
-  updateCount(); 
-  renderProductAvailability();
-  renderCart();
+  refreshCartViews();
 }
 
-function removeItem(id) { cart = cart.filter(i => i.id !== id); updateCount(); 
-  renderProductAvailability();
-  renderCart(); 
+function removeItem(id) { cart = cart.filter(i => i.id !== id);
+  refreshCartViews();
 }
 
 function renderCart() {
@@ -1919,7 +1933,9 @@ function renderCart() {
   $('cartPointsMessage').textContent = currentUser
     ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม`
     : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
-  $('cartCouponMessage').textContent = activeCouponCode ? `ใช้คูปอง ${activeCouponCode} แล้ว` : '';
+  $('cartCouponMessage').textContent = activeCouponCode
+    ? couponFailureReason(findCoupon(activeCouponCode), subtotal) || `ใช้คูปอง ${activeCouponCode} แล้ว`
+    : couponMessageText;
   $('cartNote').textContent = est ? '* สินค้าขายตามน้ำหนัก ราคาจริงคิดหลังชั่ง อาจเพิ่มหรือลดเล็กน้อย' : '';
 }
 
@@ -1933,59 +1949,80 @@ function getUserPoints(userId = currentUser && currentUser.id) {
   return currentUser && currentUser.id === userId ? Number(currentUser.points) || 0 : 0;
 }
 
-function findPromotion(code) {
-  const today = localDateKey(new Date());
-  return promotions.find(p => p.code === code && p.active &&
-    (!p.validFrom || p.validFrom <= today) && (!p.validUntil || p.validUntil >= today));
+function findCoupon(code) {
+  return coupons.find(coupon => coupon.code === code);
+}
+
+function couponFailureReason(coupon, subtotal) {
+  if (!coupon || !coupon.active) return 'ไม่พบรหัสคูปอง หรือคูปองปิดใช้งาน';
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() <= Date.now()) return 'คูปองหมดอายุแล้ว';
+  if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) return 'คูปองถูกใช้ครบจำนวนสิทธิ์แล้ว';
+  if (subtotal < coupon.minOrder) return `ต้องซื้อครบ ${money(coupon.minOrder)}`;
+  return '';
 }
 
 function couponDiscount(code, subtotal) {
-  const promotion = findPromotion(code);
-  if (!promotion || subtotal < (Number(promotion.minSubtotal) || 0)) return 0;
-  const discount = promotion.kind === 'percent'
-    ? subtotal * Number(promotion.value) / 100
-    : Number(promotion.value);
-  return r2(Math.min(subtotal, Math.max(0, discount)));
+  const coupon = findCoupon(code);
+  if (couponFailureReason(coupon, subtotal)) return 0;
+  const discount = coupon.kind === 'percent'
+    ? Math.min(subtotal * coupon.value / 100, coupon.maxDiscount == null ? Infinity : coupon.maxDiscount)
+    : coupon.value;
+  const maximum = Math.min(
+    Math.floor(subtotal),
+    coupon.maxDiscount == null ? Infinity : Math.floor(coupon.maxDiscount)
+  );
+  return Math.min(maximum, Math.round(Math.max(0, discount)));
 }
 
-function applyCoupon() {
+async function applyCoupon() {
   const onCart = $('cart').classList.contains('active');
   const input = $(onCart ? 'cartCouponCode' : 'couponCode');
-  const code = input.value.trim().toUpperCase();
-  const promotion = findPromotion(code);
-  if (!promotion) {
-    activeCouponCode = '';
-    const message = 'ไม่พบคูปอง หรือคูปองหมดอายุ/ปิดใช้งาน';
-    if (onCart) {
-      renderCart();
-      $('cartCouponMessage').textContent = message;
-    } else {
-      renderCheckout();
-      $('couponMessage').textContent = message;
-    }
-    return;
-  }
-  if (total() < (Number(promotion.minSubtotal) || 0)) {
-    activeCouponCode = '';
-    const message = `ยอดสินค้าไม่ถึงขั้นต่ำ ${money(Number(promotion.minSubtotal))}`;
-    if (onCart) {
-      renderCart();
-      $('cartCouponMessage').textContent = message;
-    } else {
-      renderCheckout();
-      $('couponMessage').textContent = message;
-    }
-    return;
-  }
-  activeCouponCode = code;
+  const code = input.value.replace(/\s+/g, '').toUpperCase();
+  input.value = code;
   $('couponCode').value = code;
   $('cartCouponCode').value = code;
-  if (onCart) {
-    renderCart();
-  } else {
-    renderCheckout();
-    $('couponMessage').textContent = `ใช้คูปอง ${code} แล้ว`;
+  if (!code) {
+    activeCouponCode = '';
+    couponMessageText = 'กรุณากรอกรหัสคูปอง';
+    refreshCouponViews();
+    return;
   }
+  try {
+    const {data, error} = await supabaseClient.from('coupons').select('*').eq('code', code).maybeSingle();
+    if (error) throw error;
+    if (data) {
+      coupons = coupons.filter(coupon => coupon.code !== code);
+      coupons.push({
+        id:data.id,
+        code:data.code,
+        kind:data.discount_type,
+        value:Number(data.discount_value),
+        minOrder:Number(data.min_order) || 0,
+        maxDiscount:data.max_discount == null ? null : Number(data.max_discount),
+        usageLimit:data.usage_limit == null ? null : Number(data.usage_limit),
+        usedCount:Number(data.used_count) || 0,
+        expiresAt:data.expires_at || '',
+        active:Boolean(data.is_active)
+      });
+    } else {
+      coupons = coupons.filter(coupon => coupon.code !== code);
+    }
+    activeCouponCode = data ? code : '';
+    couponMessageText = data
+      ? couponFailureReason(findCoupon(code), total()) || `ใช้คูปอง ${code} แล้ว`
+      : 'ไม่พบรหัสคูปอง หรือคูปองปิดใช้งาน';
+    refreshCouponViews();
+  } catch(error) {
+    activeCouponCode = '';
+    couponMessageText = 'ตรวจสอบคูปองไม่สำเร็จ กรุณาลองใหม่';
+    refreshCouponViews();
+    reportBackendError('ตรวจสอบคูปองไม่สำเร็จ', error);
+  }
+}
+
+function refreshCouponViews() {
+  if ($('cart').classList.contains('active')) renderCart();
+  if ($('checkout').classList.contains('active')) renderCheckout();
 }
 
 function renderCheckout() {
@@ -2015,9 +2052,9 @@ function renderCheckout() {
   $('checkoutDiscount').innerHTML = discount
     ? `<span>ส่วนลดคูปอง (${esc(activeCouponCode)})</span><span>−${money(discount)}</span>`
     : '';
-  $('couponMessage').textContent = activeCouponCode && discount
-    ? `ใช้คูปอง ${activeCouponCode} แล้ว`
-    : (activeCouponCode ? 'คูปองนี้ใช้ไม่ได้กับยอดปัจจุบัน' : '');
+  $('couponMessage').textContent = activeCouponCode
+    ? couponFailureReason(findCoupon(activeCouponCode), total()) || `ใช้คูปอง ${activeCouponCode} แล้ว`
+    : couponMessageText;
   $('pointsMessage').textContent = currentUser
     ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ`
     : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
@@ -2039,6 +2076,10 @@ function renderCheckout() {
 const formatDateTime = v => v ? new Date(v).toLocaleString('th-TH', {
   year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'
 }) : '-';
+
+function displayOrderNumber(order) {
+  return order.orderNumber || order.id;
+}
 
 function orderEta(o) {
   if (!o.etaMinutes || !o.etaStart || !['confirmed','preparing','weighed','delivering'].includes(o.status)) return '';
@@ -2115,6 +2156,8 @@ async function confirmOrder() {
   const postalCode = $('customerPostalCode').value.trim();
   const deliveryZone = getDeliveryZone(postalCode);
   const payment = document.querySelector('input[name="payment"]:checked');
+  const couponApplies = Boolean(activeCouponCode &&
+    !couponFailureReason(findCoupon(activeCouponCode), total()));
   const discount = couponDiscount(activeCouponCode, total());
     if (!cart.length) return toast('กรุณาเลือกสินค้าก่อน');
     if (!name || !phone || !address || !postalCode) return toast('กรุณากรอกชื่อ เบอร์โทร ที่อยู่ และรหัสไปรษณีย์');
@@ -2138,13 +2181,23 @@ async function confirmOrder() {
       p_payment_method:payment ? payment.value : 'เก็บเงินปลายทาง',
       p_delivery_postal_code:postalCode,
       p_note:$('note').value.trim(),
-      p_coupon_code:discount ? activeCouponCode : null,
+      p_coupon_code:couponApplies ? activeCouponCode : null,
       p_items:cart.map(i => ({product_id:i.id, quantity:i.qty}))
     });
     if (error) throw error;
     orderId = data;
   } catch(error) {
     return reportBackendError('สร้างออเดอร์ไม่สำเร็จ', error);
+  }
+  if (couponApplies) {
+    try {
+      const {error} = await supabaseClient.rpc('use_coupon', {p_code:activeCouponCode});
+      if (error) throw error;
+      const coupon = findCoupon(activeCouponCode);
+      if (coupon) coupon.usedCount += 1;
+    } catch(error) {
+      reportBackendError('สร้างออเดอร์แล้ว แต่บันทึกการใช้คูปองไม่สำเร็จ', error);
+    }
   }
   try {
     const {error:profileError} = await supabaseClient.from('market_profiles').upsert({
@@ -2165,7 +2218,9 @@ async function confirmOrder() {
   save();
   cart = [];
   activeCouponCode = '';
+  couponMessageText = '';
   $('couponCode').value = '';
+  $('cartCouponCode').value = '';
   updateCount();
   try {
     await Promise.all([loadProductsFromDatabase(), loadOrdersFromDatabase()]);
@@ -2174,7 +2229,10 @@ async function confirmOrder() {
   }
   showPage('home');
   $('homeOrderStatus').scrollIntoView({behavior:'smooth', block:'start'});
-  toast(`สร้างออเดอร์ #${orderId} สำเร็จ`);
+  const createdOrder = orders.find(order => order.id === Number(orderId));
+  toast(createdOrder
+    ? `สร้างออเดอร์ #${displayOrderNumber(createdOrder)} สำเร็จ`
+    : 'สร้างออเดอร์สำเร็จ');
 }
 
 function renderOrders() {
@@ -2186,10 +2244,11 @@ function renderOrders() {
 
   if (!adminMode) {
     const myOrders = currentUser ? orders.filter(o => o.userId === currentUser.id) : [];
+    $('ordersTitle').textContent = `📦 ออเดอร์ของฉัน (${myOrders.length})`;
     $('orderList').innerHTML = `<p class="order-points">แต้มสะสม: ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ</p>` +
     (myOrders.length ? myOrders.map(o => `
     <div class="panel order">
-    <b>ออเดอร์ #${o.id}</b>
+    <b>ออเดอร์ #${displayOrderNumber(o)}</b>
     ${esc(o.name)} โทร ${esc(o.phone)}<br>
     <small>${esc(o.address)} | ${esc(o.slot)} | ${esc(o.pay)} | ของหมด: ${o.sub === 'replace' ? 'แทนที่' : 'ตัดออก'}${o.chickenPrep ? ' | ไก่: ' + esc(o.chickenPrep) : ''}${o.couponCode ? ' | คูปอง ' + esc(o.couponCode) : ''}${o.note ? ' | ' + esc(o.note) : ''}</small>
     ${o.items.map(i => `
@@ -2205,6 +2264,7 @@ function renderOrders() {
   const active = orders.filter(o => o.status !== 'cancelled');
   const revenue = active.reduce((sum,o) => sum + estimatedOrderRevenue(o), 0);
   const todayKey = localDateKey(new Date());
+  const todayOrderCount = orders.filter(o => o.orderDate === todayKey).length;
   const monthKey = todayKey.slice(0,7);
   const todayRevenue = active.filter(o => o.createdAt && localDateKey(new Date(o.createdAt)) === todayKey)
     .reduce((sum,o) => sum + estimatedOrderRevenue(o), 0);
@@ -2217,9 +2277,7 @@ function renderOrders() {
   const bestSeller = Object.entries(productSales).sort((a,b) => b[1] - a[1])[0];
   const preparing = orders.filter(o => ['pending','confirmed','preparing','weighed'].includes(o.status)).length;
   const lowStock = products.filter(p => p.stock <= 5).length;
-  const statusOptions = ['ทั้งหมด', ...Object.keys(ST)
-    .filter(status => status !== 'delivered' && status !== 'cancelled')
-    .map(status => ST[status])];
+  const statusOptions = ['ทั้งหมด', ...CUSTOMER_STATUS_OPTIONS.filter(status => status !== 'ส่งแล้ว')];
   const visibleOrders = orders.filter(o => o.status !== 'cancelled' && o.status !== 'delivered');
   const filtered = visibleOrders.filter(o => {
     const statusLabel = ST[o.status];
@@ -2228,6 +2286,7 @@ function renderOrders() {
       (!orderQuery || haystack.includes(orderQuery.toLowerCase()));
   });
   const visibleOrderCount = visibleOrders.length;
+  $('ordersTitle').textContent = `🧑‍🍳 ระบบหลังร้าน · ออเดอร์วันนี้ ${todayOrderCount}`;
 
   $('orderList').innerHTML = `
     <div class="admin-shell">
@@ -2252,6 +2311,7 @@ function renderOrders() {
         : `
       <div class="admin-stats">
         <div class="admin-stat"><span>ออเดอร์ที่กำลังดำเนินการ</span><strong>${visibleOrderCount}</strong></div>
+        <div class="admin-stat"><span>ออเดอร์วันนี้</span><strong>${todayOrderCount}</strong></div>
         <div class="admin-stat"><span>รอดำเนินการ</span><strong>${preparing}</strong></div>
         <div class="admin-stat"><span>ยอดขายโดยประมาณ</span><strong>${money(revenue)}</strong></div>
         <div class="admin-stat"><span>สินค้าสต็อกต่ำ</span><strong>${lowStock}</strong></div>
@@ -2262,7 +2322,7 @@ function renderOrders() {
         <div class="report-card">ขายดีสุด<strong>${bestSeller ? `${esc(bestSeller[0])} (${bestSeller[1]})` : 'ยังไม่มีข้อมูล'}</strong></div>
       </div>
       <div class="admin-toolbar" id="adminOrderToolbar">
-        <input id="orderSearch" value="${esc(orderQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ชื่อ ลูกค้า หรือสินค้า" oninput="orderQuery=this.value;renderOrders()">
+        <input id="orderSearch" name="order-search" type="search" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" value="${esc(orderQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ชื่อ ลูกค้า หรือสินค้า" oninput="orderQuery=this.value;renderOrders()">
         <select onchange="orderFilter=this.value;renderOrders()">
           ${statusOptions.map(s => `<option ${s === orderFilter ? 'selected' : ''}>${s}</option>`).join('')}
         </select>
@@ -2270,7 +2330,7 @@ function renderOrders() {
       <div class="admin-order-grid">
         ${filtered.length ? filtered.map(o => `
           <div class="panel order">
-            <b>ออเดอร์ #${o.id}</b> • ${esc(o.name)} • ${esc(o.phone)}<br>
+            <b>ออเดอร์ #${displayOrderNumber(o)}</b> • ${esc(o.name)} • ${esc(o.phone)}<br>
             <small>${esc(o.address)} | ${esc(o.slot)} | ${esc(o.pay)}${o.chickenPrep ? ' | เตรียมไก่: ' + esc(o.chickenPrep) : ''}${o.couponCode ? ' | คูปอง: ' + esc(o.couponCode) : ''}</small>
             ${o.items.map((i,k) => `
               <div>${esc(i.name)} ${i.qty} ${i.unit} × ${i.price}` +
@@ -2282,8 +2342,8 @@ function renderOrders() {
             ${o.note ? `<small>หมายเหตุ: ${esc(o.note)}</small>` : ''}
             <div class="order-actions">
               <label>สถานะ:</label>
-              <select onchange="setStatus(${o.id},this.value)">
-                ${Object.keys(ST).map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${ST[s]}</option>`).join('')}
+              <select aria-label="เปลี่ยนสถานะออเดอร์ #${displayOrderNumber(o)}" onchange="setStatus(${o.id},this.value)" ${o.status === 'pending' ? 'disabled title="กรุณายืนยันออเดอร์ก่อน"' : ''}>
+                ${ADMIN_STATUS_VALUES.map(s => `<option value="${s}" ${(s === o.status || (s === 'preparing' && ['pending','confirmed'].includes(o.status))) ? 'selected' : ''}>${ST[s]}</option>`).join('')}
               </select>
               ${o.status === 'pending' ? `<button onclick="confirmAdminOrder(${o.id})">✅ ยืนยันออเดอร์</button>` : ''}
               ${o.status !== 'cancelled' ? `<button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button>` : ''}
@@ -2364,20 +2424,32 @@ function renderOrders() {
               `).join('') : '<p>ยังไม่มีโซนจัดส่ง — เพิ่มโซนพร้อมรหัสไปรษณีย์และค่าจัดส่งก่อนเปิดรับออเดอร์</p>'}
             ` : `
               <h3>🎟️ จัดการคูปอง</h3>
-              <div class="admin-toolbar">
-                <input id="newCouponCode" placeholder="รหัส เช่น FRESH10">
-                <select id="newCouponKind"><option value="percent">เปอร์เซ็นต์</option><option value="fixed">จำนวนเงิน</option></select>
-                <input id="newCouponValue" type="number" min="0.01" step="0.01" placeholder="ส่วนลด">
-                <input id="newCouponMin" type="number" min="0" step="0.01" placeholder="ยอดขั้นต่ำ">
-                <button onclick="addPromotion()">เพิ่มคูปอง</button>
+              <div class="admin-toolbar coupon-form">
+                <label for="newCouponCode">รหัสคูปอง<input id="newCouponCode" placeholder="เช่น FRESH10" oninput="this.value=this.value.replace(/\\s+/g,'').toUpperCase()"></label>
+                <label for="newCouponKind">ประเภท<select id="newCouponKind"><option value="percent">เปอร์เซ็นต์</option><option value="fixed">บาท</option></select></label>
+                <label for="newCouponValue">ส่วนลด<input id="newCouponValue" type="number" min="0.01" step="0.01"></label>
+                <label for="newCouponMin">ยอดขั้นต่ำ<input id="newCouponMin" type="number" min="0" step="0.01" value="0"></label>
+                <label for="newCouponMax">ลดสูงสุด (ไม่บังคับ)<input id="newCouponMax" type="number" min="0.01" step="0.01"></label>
+                <label for="newCouponLimit">จำนวนสิทธิ์ (ไม่บังคับ)<input id="newCouponLimit" type="number" min="1" step="1"></label>
+                <label for="newCouponExpiry">วันหมดอายุ (ไม่บังคับ)<input id="newCouponExpiry" type="date"></label>
+                <button type="button" onclick="addCoupon()">เพิ่มคูปอง</button>
               </div>
-              ${promotions.length ? promotions.map(p => `<div class="order-actions">
-                <b>${esc(p.code)}</b> • ${p.kind === 'percent' ? `${p.value}%` : money(p.value)}
-                • ขั้นต่ำ ${money(p.minSubtotal || 0)} • ${p.active ? 'เปิดใช้' : 'ปิดใช้'}
-                <button class="secondary" onclick="togglePromotion('${esc(p.code)}')">${p.active ? 'ปิด' : 'เปิด'}</button>
-                <button class="danger" onclick="removePromotion('${esc(p.code)}')">ลบ</button>
-              </div>`).join('') : '<p>ยังไม่มีคูปอง</p>'}
-              <p class="note">ข้อมูลคูปองบันทึกและจัดการผ่านฐานข้อมูล Supabase</p>
+              ${coupons.length ? coupons.map(coupon => {
+                const discountDetails = coupon.kind === 'percent'
+                  ? `ลด ${coupon.value}%${coupon.maxDiscount == null ? '' : ` สูงสุด ${money(coupon.maxDiscount)}`}`
+                  : `ลด ${money(coupon.value)}`;
+                const expiryText = coupon.expiresAt
+                  ? new Date(coupon.expiresAt).toLocaleDateString('th-TH')
+                  : 'ไม่หมดอายุ';
+                const usageText = `${coupon.usedCount}/${coupon.usageLimit == null ? 'ไม่จำกัด' : coupon.usageLimit}`;
+                return `<div class="order-actions coupon-admin-row">
+                <div><b>${esc(coupon.code)}</b><div>${discountDetails} เมื่อซื้อครบ ${money(coupon.minOrder)}</div>
+                <small>หมดอายุ: ${esc(expiryText)} • ใช้แล้ว/สิทธิ์: ${usageText} • ${coupon.active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</small></div>
+                <button class="secondary" onclick="toggleCoupon('${esc(coupon.id)}')">${coupon.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}</button>
+                <button class="danger" onclick="removeCoupon('${esc(coupon.id)}')">ลบ</button>
+                </div>`;
+                }).join('') : '<p>ยังไม่มีคูปอง</p>'}
+              <p class="note">ข้อมูลคูปองจัดการผ่านฐานข้อมูล Supabase</p>
             `}
           </section>
         </div>
@@ -2390,7 +2462,7 @@ function renderOrders() {
 function renderAdminHistory() {
   const history = orders.filter(o => {
     if (o.status !== 'delivered') return false;
-    const haystack = `${o.id} ${o.name} ${o.phone} ${o.address} ${ST[o.status]} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
+    const haystack = `${displayOrderNumber(o)} ${o.id} ${o.name} ${o.phone} ${o.address} ${ST[o.status]} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
     return !historyQuery || haystack.includes(historyQuery.toLowerCase());
   });
   return `
@@ -2407,7 +2479,7 @@ function renderAdminHistory() {
           ${history.length ? history.map(o => `
             <tr>
               <td class="history-time">${formatDateTime(o.createdAt || o.updatedAt)}</td>
-              <td><b>#${o.id}</b></td>
+              <td><b>#${displayOrderNumber(o)}</b></td>
               <td>${esc(o.name)}<br><small>${esc(o.phone)}</small></td>
               <td>${o.items.map(i => `${esc(i.name)} ${i.actual != null ? i.actual : i.qty} ${i.unit}`).join('<br>')}</td>
               <td>${money(estimatedOrderRevenue(o))}</td>
@@ -2427,7 +2499,7 @@ function renderAdminHistory() {
               <td class="history-time">${formatDateTime(a.time)}</td>
               <td>${esc(a.type)}</td>
               <td>${esc(a.detail)}</td>
-              <td>${a.orderId ? '#' + a.orderId : '-'}</td>
+              <td>${a.orderId ? '#' + displayOrderNumber(orders.find(order => order.id === Number(a.orderId)) || {id:a.orderId}) : '-'}</td>
             </tr>
           `).join('') : `<tr><td colspan="4" class="history-empty">ยังไม่มีกิจกรรมหลังร้าน</td></tr>`}
         </tbody>
@@ -2497,7 +2569,8 @@ async function setStatus(oid, s) {
 }
 
 async function confirmAdminOrder(oid) {
-  if (await setStatus(oid, 'confirmed')) toast(`ยืนยันออเดอร์ #${oid} แล้ว`);
+  const order = orders.find(item => item.id === oid);
+  if (await setStatus(oid, 'confirmed')) toast(`ยืนยันออเดอร์ #${order ? displayOrderNumber(order) : oid} แล้ว`);
 }
 
 async function setEta(oid, value) {
@@ -2516,7 +2589,7 @@ async function setEta(oid, value) {
     save();
     await loadOrdersFromDatabase();
     renderOrders();
-    toast(`บันทึกเวลาออเดอร์ #${oid} แล้ว`);
+    toast(`บันทึกเวลาออเดอร์ #${displayOrderNumber(o)} แล้ว`);
   } catch(error) {
     reportBackendError('บันทึกเวลาจัดส่งไม่สำเร็จ', error);
   }
@@ -2698,7 +2771,7 @@ async function deleteProduct(id) {
   const productIndex = products.findIndex(product => product.id === id);
   if (productIndex !== -1) products.splice(productIndex, 1);
   saveFavorites();
-  updateCount();
+  refreshCartViews();
   logActivity('ลบสินค้า', `ลบ ${p.name}`);
   save();
   renderProducts();
@@ -2727,27 +2800,38 @@ async function deleteProduct(id) {
   if (!imageCleanupFailed) toast(`ลบ ${p.name} แล้ว`);
 }
 
-async function addPromotion() {
+async function addCoupon() {
   if (!requireAdminAction()) return;
-  const code = $('newCouponCode').value.trim().toUpperCase();
+  const code = $('newCouponCode').value.replace(/\s+/g, '').toUpperCase();
   const kind = $('newCouponKind').value;
   const value = Number($('newCouponValue').value);
-  const minSubtotal = Number($('newCouponMin').value || 0);
-  if (!/^[A-Z0-9_-]{3,24}$/.test(code) || !Number.isFinite(value) || value <= 0 ||
-      !Number.isFinite(minSubtotal) || minSubtotal < 0 || promotions.some(p => p.code === code)) {
-    return toast('กรุณาตรวจสอบรหัสคูปอง ส่วนลด และยอดขั้นต่ำ');
+  const minOrder = Number($('newCouponMin').value || 0);
+  const maxDiscountValue = $('newCouponMax').value;
+  const maxDiscount = maxDiscountValue === '' ? null : Number(maxDiscountValue);
+  const usageLimitValue = $('newCouponLimit').value;
+  const usageLimit = usageLimitValue === '' ? null : Number(usageLimitValue);
+  const expiresOn = $('newCouponExpiry').value;
+  if (!code || !Number.isFinite(value) || value <= 0 ||
+      !Number.isFinite(minOrder) || minOrder < 0 ||
+      (maxDiscount !== null && (!Number.isFinite(maxDiscount) || maxDiscount <= 0)) ||
+      (usageLimit !== null && (!Number.isInteger(usageLimit) || usageLimit <= 0))) {
+    return toast('กรุณาตรวจสอบรหัสคูปอง ส่วนลด และข้อมูลเพิ่มเติม');
   }
   if (kind === 'percent' && value > 100) return toast('ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100');
   try {
-    const {error} = await supabaseClient.from('market_promotions').insert({
+    const {error} = await supabaseClient.from('coupons').insert({
       code,
-      kind,
-      value:r2(value),
-      min_subtotal:r2(minSubtotal),
-      active:true
+      discount_type:kind,
+      discount_value:r2(value),
+      min_order:r2(minOrder),
+      max_discount:kind === 'percent' && maxDiscount !== null ? r2(maxDiscount) : null,
+      usage_limit:usageLimit,
+      expires_at:expiresOn ? `${expiresOn}T23:59:59+07:00` : null,
+      is_active:true
     });
+    if (error && error.code === '23505') return toast('รหัสนี้มีอยู่แล้ว');
     if (error) throw error;
-    await loadPromotionsFromDatabase();
+    await loadCouponsFromDatabase();
     logActivity('เพิ่มคูปอง', `เพิ่มคูปอง ${code}`);
     save();
     renderOrders();
@@ -2757,15 +2841,15 @@ async function addPromotion() {
   }
 }
 
-async function togglePromotion(code) {
+async function toggleCoupon(id) {
   if (!requireAdminAction()) return;
-  const promotion = promotions.find(p => p.code === code);
-  if (!promotion) return;
+  const coupon = coupons.find(item => item.id === id);
+  if (!coupon) return;
   try {
-    const {error} = await supabaseClient.from('market_promotions')
-      .update({active:!promotion.active}).eq('code', code);
+    const {error} = await supabaseClient.from('coupons')
+      .update({is_active:!coupon.active}).eq('id', id);
     if (error) throw error;
-    await loadPromotionsFromDatabase();
+    await loadCouponsFromDatabase();
     save();
     renderOrders();
   } catch(error) {
@@ -2773,13 +2857,21 @@ async function togglePromotion(code) {
   }
 }
 
-async function removePromotion(code) {
+async function removeCoupon(id) {
   if (!requireAdminAction()) return;
+  const coupon = coupons.find(item => item.id === id);
+  if (!coupon) return;
+  if (!confirm(`ยืนยันลบคูปอง ${coupon.code}?`)) return;
   try {
-    const {error} = await supabaseClient.from('market_promotions').delete().eq('code', code);
+    const {error} = await supabaseClient.from('coupons').delete().eq('id', id);
     if (error) throw error;
-    await loadPromotionsFromDatabase();
-    if (activeCouponCode === code) activeCouponCode = '';
+    await loadCouponsFromDatabase();
+    if (activeCouponCode === coupon.code) {
+      activeCouponCode = '';
+      couponMessageText = '';
+      $('couponCode').value = '';
+      $('cartCouponCode').value = '';
+    }
     save();
     renderOrders();
   } catch(error) {
@@ -2842,7 +2934,7 @@ async function cancelOrder(oid) {
     toast('ยกเลิกได้เฉพาะออเดอร์ของคุณที่ร้านยังไม่ยืนยัน');
     return;
   }
-  if (!confirm(`ยกเลิกออเดอร์ #${oid} และคืนสินค้าเข้าสต็อกหรือไม่?`)) return;
+  if (!confirm(`ยกเลิกออเดอร์ #${displayOrderNumber(o)} และคืนสินค้าเข้าสต็อกหรือไม่?`)) return;
   try {
     const {error} = await supabaseClient.rpc('market_cancel_order', {p_order_id:oid});
     if (error) throw error;
@@ -2857,7 +2949,7 @@ async function cancelOrder(oid) {
   } catch(error) {
     return reportBackendError('โหลดข้อมูลหลังยกเลิกไม่สำเร็จ', error);
   }
-  toast(`ยกเลิกออเดอร์ #${oid} แล้ว`);
+  toast(`ยกเลิกออเดอร์ #${displayOrderNumber(o)} แล้ว`);
 }
 function updateChatAccess() {
   const input = $('question');
@@ -3060,7 +3152,7 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=72', {updateViaCache:'none'}).then(registration => {
+    navigator.serviceWorker.register('./sw.js?v=77', {updateViaCache:'none'}).then(registration => {
       registration.update();
       if (registration.waiting) registration.waiting.postMessage({type:'SKIP_WAITING'});
     }).catch(error => console.error('Service worker registration failed', error));

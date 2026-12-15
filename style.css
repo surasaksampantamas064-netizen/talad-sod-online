@@ -878,6 +878,13 @@ input,select,textarea{
 }
 .admin-toolbar input { flex:1; min-width:220px; border:1px solid #ddd; border-radius:8px; }
 .admin-toolbar select { border:1px solid #ddd; border-radius:8px; }
+.coupon-form { align-items:end; }
+.coupon-form label { display:grid; gap:5px; flex:1 1 180px; color:var(--text); font-size:14px; }
+.coupon-form input,
+.coupon-form select { width:100%; min-width:0; }
+.coupon-admin-row { justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); }
+.coupon-admin-row > div { flex:1; min-width:220px; }
+.coupon-admin-row small { display:block; margin-top:4px; color:var(--text); opacity:.72; }
 .admin-order-grid { display:grid; grid-template-columns:repeat(2,minmax(280px,1fr)); gap:12px; }
 .admin-order-grid .order { margin:0; }
 .order-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; }

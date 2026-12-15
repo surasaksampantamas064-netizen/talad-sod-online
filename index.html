@@ -219,12 +219,17 @@
     <div class="service-grid">
       <button class="service-card" type="button" onclick="showPage('shop')">
         <span class="service-art"><span aria-hidden="true">🛒</span></span>
-        <sก็trong>สินค้าทั้งหมด</sก็trong>
+        <strong>สินค้าทั้งหมด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="openOrders(false)">
+        <span class="service-art"><span aria-hidden="true">📦</span></span>
+        <strong>สถานะออเดอร์</strong>
       </button>
       <button class="service-card" type="button" onclick="showPage('checkout')">
         <span class="service-art"><span aria-hidden="true">📍</span></span>
         <strong>ที่อยู่</strong>
       </button>
+      <div class="service-card service-card-empty" aria-hidden="true"></div>
       <button class="service-card" type="button" onclick="showPage('favorites')">
         <span class="service-art"><span aria-hidden="true">♡</span></span>
         <strong>รายการโปรด</strong>
@@ -315,7 +320,7 @@
   <div class="cart-summary">
     <div class="cart-summary-row"><span>ยอดสินค้า</span><strong id="cartSubtotal">฿ 0</strong></div>
     <div class="cart-summary-row"><span>ค่าจัดส่ง</span><strong id="cartDelivery">คำนวณตอนสั่งซื้อ</strong></div>
-    <div class="cart-summary-row"><span>ส่วนลด</span><strong id="cartDiscount">− ฿ 0</strong></div>
+    <div class="cart-summary-row"><span>ส่วนลดคูปอง</span><strong id="cartDiscount">− ฿ 0</strong></div>
     <div class="cart-summary-row total" id="cartTotal"></div>
   </div>
   <p class="note" id="cartNote"></p>
@@ -521,7 +526,7 @@
     <span>ฉัน</span>
   </button>
 </nav>
-<script src="app.js?v=75"></script>
+<script src="app.js?v=77"></script>
 
 
 </body>
