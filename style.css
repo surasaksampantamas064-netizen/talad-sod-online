@@ -2312,6 +2312,19 @@ header p{
 .page#cart{
   padding-bottom:175px
 }
+.cart-add-products-button{
+  display:block;
+  margin:0 0 12px auto;
+  border:1px solid #228b22;
+  border-radius:12px;
+  background:var(--surface);
+  color:#228b22;
+  font-weight:700
+}
+:root[data-theme="dark"] .cart-add-products-button{
+  border-color:#79c88a;
+  color:#9be0a8
+}
 #cartItems{
   display:grid;
   gap:12px
