@@ -13,7 +13,6 @@ function formatOrderDelivery(order) {
 
 const CATS = ['ทั้งหมด','ผัก','ผลไม้','ไก่'];
 const BEST_SELLER_IDS = [1, 2, 5, 7];
-const PROMOTION_PRODUCT_IDS = [5, 7, 6];
 const IMAGE_BUCKET = 'market-product-images';
 const supabaseClient = window.supabase && window.MARKET_SUPABASE_URL && window.MARKET_SUPABASE_PUBLISHABLE_KEY
   ? window.supabase.createClient(window.MARKET_SUPABASE_URL, window.MARKET_SUPABASE_PUBLISHABLE_KEY)
@@ -228,6 +227,10 @@ let cart = [],
       deliveryZonesReady = false,
       activeCouponCode = '',
       couponMessageText = '',
+      couponWalletCategory = 'all',
+      couponWalletFilter = 'all',
+      couponWalletHistory = false,
+      couponWalletReturnPage = 'checkout',
       storeContact = null,
       contactMessages = [],
       storeNotifications = [],
@@ -588,6 +591,7 @@ async function respondToQuote(quoteId, accept) {
 }
 
 function renderHomeOrderStatus() {
+  renderHomeHeaderSummary();
   const section = $('homeOrderStatus');
   if (!section) return;
 
@@ -793,6 +797,7 @@ async function syncAuthSession(session) {
     $('contactForm')?.reset();
     $('contactFormStatus').textContent = '';
   }
+  const guestSavedCouponCodes = getSavedCouponCodes('guest');
   currentUser = {
     id:user.id,
     name:user.user_metadata.full_name || user.email || 'ลูกค้า',
@@ -801,6 +806,10 @@ async function syncAuthSession(session) {
     points:0,
     createdAt:user.created_at || null
   };
+  if (guestSavedCouponCodes.length) {
+    const userSavedCouponCodes = getSavedCouponCodes(user.id);
+    saveCouponCodes([...userSavedCouponCodes, ...guestSavedCouponCodes], user.id);
+  }
   try { await refreshCurrentProfile(); }
   catch(error) { reportBackendError('โหลดโปรไฟล์ไม่สำเร็จ', error); }
   if ($('contact').classList.contains('active')) renderContactFormDefaults();
@@ -870,8 +879,17 @@ async function initializeSupabase() {
 function updateAccountButton() {
   const settingsAccountButton = $('settingsAccountButton');
   if (settingsAccountButton) settingsAccountButton.textContent = 'ออกจากระบบ';
+  renderHomeHeaderSummary();
   renderAccountPage();
   updateChatAccess();
+}
+
+function renderHomeHeaderSummary() {
+  const points = getUserPoints().toLocaleString('th-TH');
+  ['homePoints','homeRewardsPoints'].forEach(id => {
+    const element = $(id);
+    if (element) element.textContent = points;
+  });
 }
 
 function getAccountInitial(name) {
@@ -1243,6 +1261,7 @@ function showPage(page, productIds = null) {
   }
   const pageId = page;
   document.body.classList.toggle('settings-open', pageId === 'settings');
+  document.body.classList.toggle('coupon-wallet-active', pageId === 'coupons');
   if (pageId === 'shop') {
     shopProductIds = Array.isArray(productIds) ? productIds.map(Number) : null;
     cat = 'ทั้งหมด';
@@ -1258,12 +1277,23 @@ function showPage(page, productIds = null) {
   }
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   $(pageId).classList.add('active');
-  const navPage = {shop:'home', checkout:'cart', detail:'home', orders:'account'}[pageId] || pageId;
+  const navPage = {shop:'home', checkout:'cart', coupons:'cart', detail:'home', orders:'account'}[pageId] || pageId;
   setActiveBottomNav(navPage);
   if (pageId === 'cart') renderCart();
   if (pageId === 'checkout') renderCheckout();
+  if (pageId === 'coupons') renderCouponWallet();
   if (pageId === 'orders') renderOrders();
-  if (pageId === 'home') renderHomeOrderStatus();
+  if (pageId === 'home') {
+    cat = 'ทั้งหมด';
+    q = '';
+    const homeSearch = $('homeSearch');
+    if (homeSearch) {
+      homeSearch.value = '';
+      homeSearch.setAttribute('readonly', '');
+    }
+    renderProducts();
+    renderHomeOrderStatus();
+  }
   if (pageId === 'favorites') renderFavorites();
   if (pageId === 'settings') renderAccountPage();
   if (pageId === 'contact') {
@@ -1280,8 +1310,11 @@ function showBestSellers() {
   showPage('shop', BEST_SELLER_IDS);
 }
 
-function showPromotionalProducts() {
-  showPage('shop', PROMOTION_PRODUCT_IDS);
+function showProductCategory(category) {
+  if (!CATS.includes(category)) return showPage('shop');
+  showPage('shop');
+  cat = category;
+  renderProducts();
 }
 
 function returnToShop() {
@@ -1933,9 +1966,6 @@ function renderCart() {
   $('cartPointsMessage').textContent = currentUser
     ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม`
     : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
-  $('cartCouponMessage').textContent = activeCouponCode
-    ? couponFailureReason(findCoupon(activeCouponCode), subtotal) || `ใช้คูปอง ${activeCouponCode} แล้ว`
-    : couponMessageText;
   $('cartNote').textContent = est ? '* สินค้าขายตามน้ำหนัก ราคาจริงคิดหลังชั่ง อาจเพิ่มหรือลดเล็กน้อย' : '';
 }
 
@@ -1951,6 +1981,216 @@ function getUserPoints(userId = currentUser && currentUser.id) {
 
 function findCoupon(code) {
   return coupons.find(coupon => coupon.code === code);
+}
+
+function savedCouponsStorageKey(userId = currentUser ? currentUser.id : 'guest') {
+  return `marketSavedCoupons:${userId}`;
+}
+
+function getSavedCouponCodes(userId) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(savedCouponsStorageKey(userId)) || '[]');
+    return Array.isArray(stored) ? stored.filter(code => typeof code === 'string') : [];
+  } catch(error) {
+    console.error('อ่านคูปองที่เก็บไว้ไม่สำเร็จ', error);
+    return [];
+  }
+}
+
+function saveCouponCodes(codes, userId) {
+  try {
+    localStorage.setItem(savedCouponsStorageKey(userId), JSON.stringify([...new Set(codes)]));
+    return true;
+  } catch(error) {
+    console.error('บันทึกคูปองที่เก็บไว้ไม่สำเร็จ', error);
+    toast('บันทึกคูปองไม่สำเร็จ กรุณาตรวจสอบพื้นที่จัดเก็บของเบราว์เซอร์');
+    return false;
+  }
+}
+
+function couponUnavailableReason(coupon) {
+  if (!coupon || !coupon.active) return 'คูปองปิดใช้งาน';
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() <= Date.now()) return 'คูปองหมดอายุแล้ว';
+  if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) return 'ใช้สิทธิ์ครบแล้ว';
+  return '';
+}
+
+function couponDescription(coupon) {
+  const discount = coupon.kind === 'percent'
+    ? `ลด ${coupon.value}%${coupon.maxDiscount == null ? '' : ` สูงสุด ${money(coupon.maxDiscount)}`}`
+    : `ลด ${money(coupon.value)}`;
+  return `${discount} ${coupon.minOrder > 0 ? `สำหรับคำสั่งซื้อตั้งแต่ ${money(coupon.minOrder)}` : 'ไม่มีขั้นต่ำ'}`;
+}
+
+function openCouponWallet() {
+  couponWalletReturnPage = $('checkout').classList.contains('active')
+    ? 'checkout'
+    : $('cart').classList.contains('active') ? 'cart' : 'home';
+  couponWalletHistory = false;
+  showPage('coupons');
+}
+
+function closeCouponWallet() {
+  showPage(couponWalletReturnPage);
+}
+
+function setCouponWalletCategory(category) {
+  if (!['all','percent','fixed','saved'].includes(category)) return;
+  couponWalletCategory = category;
+  couponWalletFilter = 'all';
+  couponWalletHistory = false;
+  renderCouponWallet();
+}
+
+function setCouponWalletFilter(filter) {
+  if (!['all','uncollected','expiring'].includes(filter)) return;
+  couponWalletFilter = filter;
+  renderCouponWallet();
+}
+
+function toggleCouponHistory() {
+  couponWalletHistory = !couponWalletHistory;
+  renderCouponWallet();
+}
+
+function useCouponFromWallet(code) {
+  if (!getSavedCouponCodes().includes(code)) return toast('กรุณาเก็บคูปองก่อน');
+  if (!cart.length) return toast('เพิ่มสินค้าลงตะกร้าก่อนใช้คูปอง');
+  const unavailableReason = couponUnavailableReason(findCoupon(code));
+  if (unavailableReason) return toast(unavailableReason);
+  couponWalletReturnPage = 'checkout';
+  showPage('checkout');
+  $('couponCode').value = code;
+  applyCoupon();
+}
+
+function showCouponTerms(code) {
+  const coupon = findCoupon(code);
+  if (!coupon) return;
+  const expiry = coupon.expiresAt
+    ? `หมดอายุ ${new Date(coupon.expiresAt).toLocaleDateString('th-TH')}`
+    : 'ไม่มีวันหมดอายุ';
+  const usage = coupon.usageLimit === null
+    ? 'ไม่จำกัดจำนวนสิทธิ์'
+    : `ใช้แล้ว ${coupon.usedCount} จาก ${coupon.usageLimit} สิทธิ์`;
+  toast(`${couponDescription(coupon)} · ${expiry} · ${usage}`);
+}
+
+function renderCouponWallet() {
+  const savedCodes = getSavedCouponCodes();
+  const historyCoupons = orders.filter(order =>
+    currentUser && order.userId === currentUser.id && order.couponCode && order.discount > 0
+  );
+  const categories = [
+    {key:'all', title:'ทั้งหมด', count:coupons.length},
+    {key:'percent', title:'เปอร์เซ็นต์', count:coupons.filter(coupon => coupon.kind === 'percent').length},
+    {key:'fixed', title:'ส่วนลดบาท', count:coupons.filter(coupon => coupon.kind === 'fixed').length},
+    {key:'saved', title:'เก็บแล้ว', count:coupons.filter(coupon => savedCodes.includes(coupon.code)).length}
+  ];
+  $('couponWalletTitle').textContent = couponWalletHistory ? 'ประวัติคูปอง' : 'คูปอง';
+  $('couponWalletTabs').hidden = couponWalletHistory;
+  $('couponWalletFilters').hidden = couponWalletHistory;
+  $('couponWalletTabs').innerHTML = categories.map(category => `
+    <button type="button" data-category="${category.key}"
+      class="${couponWalletCategory === category.key && !couponWalletHistory ? 'active' : ''}"
+      aria-pressed="${couponWalletCategory === category.key && !couponWalletHistory}"
+      onclick="setCouponWalletCategory('${category.key}')">${category.title} ${category.count}</button>
+  `).join('');
+  document.querySelectorAll('#couponWalletFilters button').forEach(button => {
+    const active = button.dataset.filter === couponWalletFilter;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  $('couponWalletList').innerHTML = couponWalletHistory
+    ? (!currentUser
+      ? '<p class="coupon-wallet-empty">เข้าสู่ระบบเพื่อดูประวัติการใช้คูปอง</p>'
+      : (historyCoupons.length ? historyCoupons.map(order => `
+        <article class="coupon-history-card">
+          <div><strong>ตลาดสดออนไลน์</strong><small>คำสั่งซื้อ #${displayOrderNumber(order)} · ${esc(formatDateTime(order.createdAt))}</small></div>
+          <div class="coupon-history-details"><b>${esc(order.couponCode)}</b><span>ใช้ส่วนลด ${money(order.discount)}</span></div>
+        </article>
+      `).join('') : '<p class="coupon-wallet-empty">ยังไม่มีประวัติการใช้คูปอง</p>'))
+    : (() => {
+      let visibleCoupons = coupons;
+      if (couponWalletCategory === 'percent' || couponWalletCategory === 'fixed') {
+        visibleCoupons = visibleCoupons.filter(coupon => coupon.kind === couponWalletCategory);
+      } else if (couponWalletCategory === 'saved') {
+        visibleCoupons = visibleCoupons.filter(coupon => savedCodes.includes(coupon.code));
+      }
+      if (couponWalletFilter === 'uncollected') {
+        visibleCoupons = visibleCoupons.filter(coupon => !savedCodes.includes(coupon.code));
+      } else if (couponWalletFilter === 'expiring') {
+        const soon = Date.now() + 3 * 24 * 60 * 60 * 1000;
+        visibleCoupons = visibleCoupons.filter(coupon => {
+          const expiry = coupon.expiresAt ? new Date(coupon.expiresAt).getTime() : 0;
+          return expiry > Date.now() && expiry <= soon;
+        });
+      }
+      return visibleCoupons.length ? visibleCoupons.map(coupon => {
+        const saved = savedCodes.includes(coupon.code);
+        const unavailableReason = couponUnavailableReason(coupon);
+        const expiry = coupon.expiresAt ? new Date(coupon.expiresAt).getTime() : null;
+        const remainingUses = coupon.usageLimit === null ? null : Math.max(0, coupon.usageLimit - coupon.usedCount);
+        const usagePercent = coupon.usageLimit
+          ? Math.min(100, Math.round(coupon.usedCount * 100 / coupon.usageLimit))
+          : 0;
+        let expiryText = 'ไม่มีวันหมดอายุ';
+        if (expiry !== null) {
+          const hoursRemaining = Math.ceil((expiry - Date.now()) / 3600000);
+          expiryText = hoursRemaining <= 0
+            ? 'คูปองหมดอายุแล้ว'
+            : hoursRemaining < 24
+              ? `หมดอายุใน ${hoursRemaining} ชั่วโมง`
+              : `ใช้ได้อีก ${Math.ceil(hoursRemaining / 24)} วัน`;
+        }
+        const statusText = unavailableReason || (remainingUses === null
+          ? expiryText
+          : `ใช้ไปแล้ว ${coupon.usedCount}/${coupon.usageLimit} · เหลือ ${remainingUses} สิทธิ์`);
+        return `<article class="market-coupon-card ${unavailableReason ? 'unavailable' : ''}">
+          <div class="market-coupon-seller">
+            <span class="market-coupon-store-icon" aria-hidden="true">⌂</span>
+            <strong>ตลาดสดออนไลน์</strong><span aria-hidden="true">›</span>
+          </div>
+          <div class="market-coupon-ticket">
+            <div class="market-coupon-content">
+              <div class="market-coupon-badges">
+                ${coupon.usageLimit !== null ? '<span>คูปองมีจำนวนจำกัด</span>' : '<span>คูปองร้านค้า</span>'}
+                <span>คูปองจากตลาดสดออนไลน์</span>
+              </div>
+              <strong class="market-coupon-discount">${coupon.kind === 'percent'
+                ? `ลด ${coupon.value}%`
+                : `ลด ${money(coupon.value)}`}</strong>
+              <p>${coupon.minOrder > 0 ? `สำหรับคำสั่งซื้อตั้งแต่ ${money(coupon.minOrder)}` : 'ไม่มีขั้นต่ำ'}</p>
+              ${coupon.usageLimit !== null ? `<div class="market-coupon-progress"><span style="width:${usagePercent}%"></span></div>` : ''}
+              <small class="${unavailableReason || (expiry !== null && expiry - Date.now() < 24 * 60 * 60 * 1000) ? 'urgent' : ''}">${esc(statusText)}</small>
+            </div>
+            <button type="button" class="market-coupon-action" ${unavailableReason ? 'disabled' : ''}
+              onclick="${saved ? `useCouponFromWallet('${esc(coupon.code)}')` : `collectCoupon('${esc(coupon.code)}')`}">
+              ${unavailableReason ? 'ใช้ไม่ได้' : saved ? 'ใช้' : 'เก็บ'}
+            </button>
+            <div class="market-coupon-terms">ใช้ได้กับคำสั่งซื้อในร้าน <button type="button" onclick="showCouponTerms('${esc(coupon.code)}')">เงื่อนไข</button></div>
+          </div>
+        </article>`;
+      }).join('') : '<p class="coupon-wallet-empty">ไม่พบคูปองในหมวดนี้</p>';
+    })();
+}
+
+function collectCoupon(code) {
+  const coupon = findCoupon(code);
+  const unavailableReason = couponUnavailableReason(coupon);
+  if (unavailableReason) return toast(unavailableReason);
+  const savedCodes = getSavedCouponCodes();
+  if (savedCodes.includes(code)) return toast(`เก็บคูปอง ${code} ไว้แล้ว`);
+  if (!saveCouponCodes([...savedCodes, code])) return;
+  renderCouponWallet();
+  if ($('checkout').classList.contains('active')) renderCheckout();
+  toast(`เก็บคูปอง ${code} แล้ว`);
+}
+
+function clearAppliedCoupon() {
+  activeCouponCode = '';
+  couponMessageText = '';
+  if ($('checkout').classList.contains('active')) renderCheckout();
 }
 
 function couponFailureReason(coupon, subtotal) {
@@ -1975,16 +2215,17 @@ function couponDiscount(code, subtotal) {
 }
 
 async function applyCoupon() {
-  const onCart = $('cart').classList.contains('active');
-  const input = $(onCart ? 'cartCouponCode' : 'couponCode');
-  const code = input.value.replace(/\s+/g, '').toUpperCase();
-  input.value = code;
-  $('couponCode').value = code;
-  $('cartCouponCode').value = code;
+  const code = $('couponCode').value;
   if (!code) {
     activeCouponCode = '';
-    couponMessageText = 'กรุณากรอกรหัสคูปอง';
-    refreshCouponViews();
+    couponMessageText = 'เลือกคูปองที่เก็บไว้ก่อน';
+    if ($('checkout').classList.contains('active')) renderCheckout();
+    return;
+  }
+  if (!getSavedCouponCodes().includes(code)) {
+    activeCouponCode = '';
+    couponMessageText = 'กรุณาเก็บคูปองก่อนเลือกใช้';
+    if ($('checkout').classList.contains('active')) renderCheckout();
     return;
   }
   try {
@@ -2021,12 +2262,10 @@ async function applyCoupon() {
 }
 
 function refreshCouponViews() {
-  if ($('cart').classList.contains('active')) renderCart();
   if ($('checkout').classList.contains('active')) renderCheckout();
 }
 
 function renderCheckout() {
-  if (activeCouponCode && !$('couponCode').value) $('couponCode').value = activeCouponCode;
   if (savedAddress) {
     if (!$('customerName').value) $('customerName').value = savedAddress.name || '';
     if (!$('customerPhone').value) $('customerPhone').value = savedAddress.phone || '';
@@ -2048,6 +2287,17 @@ function renderCheckout() {
   const postalCode = $('customerPostalCode').value.trim();
   const deliveryZone = getDeliveryZone(postalCode);
   const deliveryFee = deliveryZone ? deliveryZone.fee : 0;
+  const savedCodes = getSavedCouponCodes();
+  const selectedCouponCode = activeCouponCode || $('couponCode').value;
+  const savedCoupons = savedCodes.map(code => findCoupon(code)).filter(Boolean);
+  $('couponCode').innerHTML = `<option value="">เลือกคูปองที่เก็บไว้</option>${savedCoupons.map(coupon => {
+    const unavailableReason = couponUnavailableReason(coupon);
+    const optionText = `${coupon.code} — ${couponDescription(coupon)}${unavailableReason ? ` (${unavailableReason})` : ''}`;
+    return `<option value="${esc(coupon.code)}" ${unavailableReason ? 'disabled' : ''}>${esc(optionText)}</option>`;
+  }).join('')}`;
+  $('couponCode').value = savedCoupons.some(coupon => coupon.code === selectedCouponCode)
+    ? selectedCouponCode
+    : '';
   const discount = couponDiscount(activeCouponCode, total());
   $('checkoutDiscount').innerHTML = discount
     ? `<span>ส่วนลดคูปอง (${esc(activeCouponCode)})</span><span>−${money(discount)}</span>`
@@ -2220,7 +2470,6 @@ async function confirmOrder() {
   activeCouponCode = '';
   couponMessageText = '';
   $('couponCode').value = '';
-  $('cartCouponCode').value = '';
   updateCount();
   try {
     await Promise.all([loadProductsFromDatabase(), loadOrdersFromDatabase()]);
@@ -2870,8 +3119,8 @@ async function removeCoupon(id) {
       activeCouponCode = '';
       couponMessageText = '';
       $('couponCode').value = '';
-      $('cartCouponCode').value = '';
     }
+    saveCouponCodes(getSavedCouponCodes().filter(code => code !== coupon.code));
     save();
     renderOrders();
   } catch(error) {

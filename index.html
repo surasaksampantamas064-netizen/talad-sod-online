@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#f5f3eb">
+<meta name="theme-color" content="#0d673d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="ตลาดสดออนไลน์">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="images/app-icon-180.png">
-<link rel="stylesheet" href="style.css?v=73">
+<link rel="stylesheet" href="style.css?v=86">
 <title>ตลาดสดออนไลน์</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
@@ -190,18 +190,71 @@
 
 <div id="home" class="page active container">
   <div class="home-hero">
-  <section class="daily-promo">
-    <div class="daily-promo-copy">
-      <span>ของสดทุกวัน</span>
-      <h2>ผัก ผลไม้ ไก่สด<br>ส่งตรงถึงบ้านคุณ</h2>
+    <div class="home-topbar">
+      <button class="home-brand" type="button" onclick="showPage('home')" aria-label="ตลาดสดออนไลน์ หน้าแรก">
+        <img src="images/market-logo.png" alt="">
+        <span><strong>ตลาดสดออนไลน์</strong><small>สดใหม่ ส่งตรงถึงบ้าน</small></span>
+      </button>
+      <div class="home-top-actions">
+        <button class="home-points-button" type="button" onclick="showPage('settings')" aria-label="ดูคะแนนสะสม">
+          <span class="home-points-icon" aria-hidden="true">G</span>
+          <span id="homePoints">0</span>
+        </button>
+        <button class="home-profile-button" type="button" onclick="showPage('settings')" aria-label="บัญชีผู้ใช้">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>
+        </button>
+      </div>
     </div>
-    <img class="daily-promo-logo" src="images/market-logo.png" alt="โลโก้ตลาดสดออนไลน์">
-  </section>
-  <label class="search-bar">
-    <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></svg></span>
-    <input id="homeSearch" type="text" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="ค้นหาผัก ผลไม้ ไก่สด" oninput="setSearchQuery(this.value)">
-  </label>
+    <label class="search-bar home-search-bar">
+      <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></svg></span>
+      <input id="homeSearch" type="text" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="ค้นหาผัก ผลไม้ ไก่สด" oninput="setSearchQuery(this.value)">
+    </label>
   </div>
+
+  <section class="home-services">
+    <div class="service-grid">
+      <button class="service-card" type="button" onclick="showPage('shop')">
+        <span class="service-art"><span aria-hidden="true">🛒</span></span>
+        <strong>สินค้าทั้งหมด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showProductCategory('ผัก')">
+        <span class="service-art"><img src="images/chinese-kale.png" alt=""></span>
+        <strong>ผักสด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showProductCategory('ผลไม้')">
+        <span class="service-art"><img src="images/banana.png" alt=""></span>
+        <strong>ผลไม้</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showProductCategory('ไก่')">
+        <span class="service-art"><img src="images/chicken-breast.png" alt=""></span>
+        <strong>ไก่สด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="openCouponWallet()">
+        <span class="service-art"><span aria-hidden="true">🎟️</span></span>
+        <strong>คูปอง</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showBestSellers()">
+        <span class="service-art"><span aria-hidden="true">🔥</span></span>
+        <strong>ขายดี</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showPage('favorites')">
+        <span class="service-art"><span aria-hidden="true">♡</span></span>
+        <strong>รายการโปรด</strong>
+      </button>
+      <button class="service-card" type="button" onclick="openOrders(false)">
+        <span class="service-art"><span aria-hidden="true">📦</span></span>
+        <strong>ออเดอร์</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showPage('checkout')">
+        <span class="service-art"><span aria-hidden="true">📍</span></span>
+        <strong>ที่อยู่จัดส่ง</strong>
+      </button>
+      <button class="service-card" type="button" onclick="showPage('contact')">
+        <span class="service-art"><span aria-hidden="true">✉️</span></span>
+        <strong>ติดต่อร้าน</strong>
+      </button>
+    </div>
+  </section>
 
   <section id="homeOrderStatus" class="home-order-status" aria-labelledby="homeOrderStatusTitle" role="status" aria-live="polite" hidden>
     <div class="home-section-heading">
@@ -211,33 +264,23 @@
     <div id="homeOrderList" class="home-order-list"></div>
   </section>
 
-  <section class="home-services">
-    <div class="home-section-heading">
-      <h2>ประเภทบริการ</h2>
-      <button type="button" onclick="showPage('shop')">ดูทั้งหมด</button>
+  <button class="home-rewards-banner" type="button" onclick="showPage('settings')">
+    <span class="home-rewards-icon" aria-hidden="true">G</span>
+    <span class="home-rewards-copy"><strong>คะแนนสะสมของคุณ</strong><small>รับคะแนนเมื่อสั่งซื้อสินค้า</small></span>
+    <span class="home-rewards-total"><strong id="homeRewardsPoints">0</strong><small>คะแนน ›</small></span>
+  </button>
+
+  <section class="daily-promo" aria-label="โปรโมชันตลาดสดออนไลน์">
+    <div class="daily-promo-copy">
+      <span>สดใหม่ทุกวัน • คัดคุณภาพ</span>
+      <h2>ของดีจากตลาด<br>ส่งตรงถึงบ้านคุณ</h2>
+      <p>เลือกช้อปผัก ผลไม้ และไก่สดได้เลย</p>
+      <button type="button" onclick="showPage('shop')">เลือกซื้อสินค้า <span aria-hidden="true">›</span></button>
     </div>
-    <div class="service-grid">
-      <button class="service-card" type="button" onclick="showPage('shop')">
-        <span class="service-art"><span aria-hidden="true">🛒</span></span>
-        <strong>สินค้าทั้งหมด</strong>
-      </button>
-      <button class="service-card" type="button" onclick="openOrders(false)">
-        <span class="service-art"><span aria-hidden="true">📦</span></span>
-        <strong>สถานะออเดอร์</strong>
-      </button>
-      <button class="service-card" type="button" onclick="showPage('checkout')">
-        <span class="service-art"><span aria-hidden="true">📍</span></span>
-        <strong>ที่อยู่</strong>
-      </button>
-      <div class="service-card service-card-empty" aria-hidden="true"></div>
-      <button class="service-card" type="button" onclick="showPage('favorites')">
-        <span class="service-art"><span aria-hidden="true">♡</span></span>
-        <strong>รายการโปรด</strong>
-      </button>
-      <button class="service-card" type="button" onclick="showPage('contact')">
-        <span class="service-art"><span aria-hidden="true">✉️</span></span>
-        <strong>ติดต่อร้าน</strong>
-      </button>
+    <div class="home-campaign-products" aria-hidden="true">
+      <img class="campaign-product-one" src="images/tomato.png" alt="">
+      <img class="campaign-product-two" src="images/chinese-kale.png" alt="">
+      <img class="campaign-product-three" src="images/banana.png" alt="">
     </div>
   </section>
 
@@ -249,26 +292,12 @@
     <div class="products" id="bestSellers"></div>
   </section>
 
-  <section class="home-promotions" id="homePromotions">
-    <div class="home-section-heading">
-      <h2>โปรโมชั่น</h2>
-      <button type="button" onclick="showPromotionalProducts()">ดูทั้งหมด</button>
-    </div>
-    <div class="promotion-grid">
-      <button type="button" onclick="viewProduct(5)">
-        <img src="images/banana.png" alt="กล้วย">
-        <strong>กล้วยหอม</strong>
-      </button>
-      <button type="button" onclick="viewProduct(7)">
-        <img src="images/chicken-breast.png" alt="อกไก่">
-        <strong>อกไก่สด</strong>
-      </button>
-      <button type="button" onclick="viewProduct(6)">
-        <img src="images/tangerine.png" alt="ส้มเขียวหวาน">
-        <strong>ส้มเขียวหวาน</strong>
-      </button>
-    </div>
-  </section>
+  <button class="home-weekly-promo" type="button" onclick="showPage('shop')">
+    <span class="weekly-promo-icon" aria-hidden="true">🧺</span>
+    <span><small>เลือกของสดเข้าครัววันนี้</small><strong>ตลาดดี ของสด ราคาคุ้ม</strong></span>
+    <span class="weekly-promo-arrow" aria-hidden="true">›</span>
+  </button>
+
   <p class="empty-products" id="homeNoProducts" hidden>ไม่พบสินค้าที่ค้นหา ลองคำอื่นดูนะครับ</p>
 </div>
 
@@ -312,12 +341,11 @@
   </div>
   <button class="cart-add-products-button" type="button" onclick="showPage('shop')">＋ ซื้อสินค้าเพิ่ม</button>
   <div id="cartItems"></div>
-  <div class="cart-coupon">
-    <input id="cartCouponCode" placeholder="ใส่รหัสโปรโมชัน" aria-label="รหัสโปรโมชัน">
-    <button type="button" onclick="applyCoupon()">ใช้</button>
+  <div class="cart-coupon cart-coupon-hint">
+    <span>คูปองที่เก็บไว้สามารถเลือกใช้ได้ตอนสั่งซื้อ</span>
+    <button type="button" onclick="openCouponWallet()">ดูคูปอง</button>
   </div>
   <p class="points-message" id="cartPointsMessage"></p>
-  <p class="note" id="cartCouponMessage" aria-live="polite"></p>
   <div class="cart-summary">
     <div class="cart-summary-row"><span>ยอดสินค้า</span><strong id="cartSubtotal">฿ 0</strong></div>
     <div class="cart-summary-row"><span>ค่าจัดส่ง</span><strong id="cartDelivery">คำนวณตอนสั่งซื้อ</strong></div>
@@ -381,19 +409,13 @@
       </div>
 
       <div class="checkout-side-column">
-        <section class="checkout-card checkout-preference-card">
-          <div class="checkout-card-heading"><span aria-hidden="true">♧</span><h3>การจัดเตรียมสินค้า</h3></div>
-          <label for="sub">ถ้าสินค้าหมดตอนจัดของ</label>
-          <select id="sub"><option value="replace">แทนที่ด้วยของใกล้เคียง</option><option value="remove">ตัดรายการนั้นออก</option></select>
-          <label for="chickenPrep">การเตรียมไก่สด</label>
-          <select id="chickenPrep"><option value="ไม่ต้องหั่น">ไม่ต้องหั่น</option><option value="หั่นชิ้น">หั่นชิ้น</option><option value="แล่">แล่</option></select>
-          <p class="checkout-cold-note"><span aria-hidden="true">❄</span> รายการไก่สดจัดส่งแบบแช่เย็น</p>
-        </section>
-
         <section class="checkout-card checkout-coupon-card">
-          <div class="checkout-card-heading"><span aria-hidden="true">◇</span><h3>คูปองส่วนลด</h3></div>
+          <div class="checkout-card-heading"><span aria-hidden="true">◇</span><h3>คูปองของฉัน</h3></div>
+          <button class="coupon-wallet-open" type="button" onclick="openCouponWallet()">เก็บคูปอง / ดูคูปองทั้งหมด</button>
           <div class="coupon-row">
-            <input id="couponCode" aria-label="รหัสคูปอง" placeholder="กรอกรหัสคูปอง">
+            <select id="couponCode" aria-label="เลือกคูปองที่เก็บไว้" onchange="clearAppliedCoupon()">
+              <option value="">เลือกคูปองที่เก็บไว้</option>
+            </select>
             <button type="button" onclick="applyCoupon()">ใช้คูปอง</button>
           </div>
           <p id="couponMessage" class="note"></p>
@@ -419,6 +441,15 @@
           </div>
         </section>
 
+        <section class="checkout-card checkout-preference-card">
+          <div class="checkout-card-heading"><span aria-hidden="true">♧</span><h3>การจัดเตรียมสินค้า</h3></div>
+          <label for="sub">ถ้าสินค้าหมดตอนจัดของ</label>
+          <select id="sub"><option value="replace">แทนที่ด้วยของใกล้เคียง</option><option value="remove">ตัดรายการนั้นออก</option></select>
+          <label for="chickenPrep">การเตรียมไก่สด</label>
+          <select id="chickenPrep"><option value="ไม่ต้องหั่น">ไม่ต้องหั่น</option><option value="หั่นชิ้น">หั่นชิ้น</option><option value="แล่">แล่</option></select>
+          <p class="checkout-cold-note"><span aria-hidden="true">❄</span> รายการไก่สดจัดส่งแบบแช่เย็น</p>
+        </section>
+
         <section class="checkout-card checkout-note-card">
           <div class="checkout-card-heading"><span aria-hidden="true">☷</span><h3>หมายเหตุถึงร้าน</h3></div>
           <textarea id="note" rows="3" aria-label="หมายเหตุเพิ่มเติมสำหรับร้าน" placeholder="ระบุเพิ่มเติมสำหรับร้าน (ถ้ามี)"></textarea>
@@ -431,6 +462,26 @@
       </div>
     </div>
   </main>
+</div>
+
+<div id="coupons" class="container page coupon-wallet-page">
+  <div class="coupon-wallet-header">
+    <button class="back-button" type="button" onclick="closeCouponWallet()" aria-label="ย้อนกลับ">‹</button>
+    <h2 id="couponWalletTitle">คูปอง</h2>
+    <button class="coupon-history-button" type="button" onclick="toggleCouponHistory()">ประวัติ</button>
+  </div>
+  <nav class="coupon-wallet-tabs" id="couponWalletTabs" aria-label="หมวดหมู่คูปอง">
+    <button type="button" data-category="all" onclick="setCouponWalletCategory('all')"></button>
+    <button type="button" data-category="percent" onclick="setCouponWalletCategory('percent')"></button>
+    <button type="button" data-category="fixed" onclick="setCouponWalletCategory('fixed')"></button>
+    <button type="button" data-category="saved" onclick="setCouponWalletCategory('saved')"></button>
+  </nav>
+  <div class="coupon-wallet-filters" id="couponWalletFilters">
+    <button type="button" data-filter="all" onclick="setCouponWalletFilter('all')">ทั้งหมด</button>
+    <button type="button" data-filter="uncollected" onclick="setCouponWalletFilter('uncollected')">เพิ่มเก็บ</button>
+    <button type="button" data-filter="expiring" onclick="setCouponWalletFilter('expiring')">ใกล้หมดอายุ</button>
+  </div>
+  <div id="couponWalletList" class="coupon-wallet-list"></div>
 </div>
 
 <div id="contact" class="container page">
@@ -527,7 +578,7 @@
     <span>ฉัน</span>
   </button>
 </nav>
-<script src="app.js?v=77"></script>
+<script src="app.js?v=78"></script>
 
 
 </body>
