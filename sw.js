@@ -1,9 +1,9 @@
-const CACHE_NAME = 'market-app-v92';
+const CACHE_NAME = 'market-app-v98';
 const APP_FILES = [
   './',
   './index.html',
-  './style.css?v=88',
-  './app.js?v=78',
+  './style.css?v=94',
+  './app.js?v=80',
   './manifest.json',
   './images/app-icon-180.png',
   './images/app-icon-192.png',

@@ -191,7 +191,7 @@ function setDarkMode(enabled, persist = true) {
 
 function openSettings() {
   closeCornerMenus();
-  showPage('settings');
+  setDarkMode(document.documentElement.dataset.theme !== 'dark');
 }
 
 function closeSettings() {
@@ -826,14 +826,6 @@ async function syncAuthSession(session) {
   }
   try {
     await loadOrdersFromDatabase();
-    if ($('settings').classList.contains('active')) {
-      if (currentUser.role === 'admin') {
-        adminMode = true;
-        showPage('orders');
-      } else {
-        renderAccountPage();
-      }
-    }
     if ($('orders').classList.contains('active')) renderOrders();
   } catch (loadError) {
     reportBackendError('โหลดออเดอร์ไม่สำเร็จ', loadError);
@@ -877,6 +869,10 @@ async function initializeSupabase() {
 }
 
 function updateAccountButton() {
+  const isAdmin = currentUser?.role === 'admin';
+  const adminButton = $('bottomAdminButton');
+  if (adminButton) adminButton.hidden = !isAdmin;
+  $('appBottomNav')?.classList.toggle('admin-mode', isAdmin);
   const settingsAccountButton = $('settingsAccountButton');
   if (settingsAccountButton) settingsAccountButton.textContent = 'ออกจากระบบ';
   renderHomeHeaderSummary();
@@ -1060,9 +1056,8 @@ function closeAuth() {
 
 function openAccount() {
   closeCornerMenus();
-  setActiveBottomNav('account');
-  if (currentUser) openOrders(false);
-  else openAuth();
+  if (currentUser?.role === 'admin') return openOrders(true);
+  openAuth();
 }
 
 function toggleCornerMenu(side) {
@@ -1255,12 +1250,12 @@ function setActiveBottomNav(page) {
 
 function showPage(page, productIds = null) {
   closeCornerMenus();
-  if (page === 'settings' && currentUser?.role === 'admin') {
-    openOrders(true);
+  if (page === 'settings') {
+    if (currentUser?.role === 'admin') openOrders(true);
+    else openSettings();
     return;
   }
   const pageId = page;
-  document.body.classList.toggle('settings-open', pageId === 'settings');
   document.body.classList.toggle('coupon-wallet-active', pageId === 'coupons');
   if (pageId === 'shop') {
     shopProductIds = Array.isArray(productIds) ? productIds.map(Number) : null;
@@ -1277,7 +1272,7 @@ function showPage(page, productIds = null) {
   }
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   $(pageId).classList.add('active');
-  const navPage = {shop:'home', checkout:'cart', coupons:'cart', detail:'home', orders:'account'}[pageId] || pageId;
+  const navPage = {shop:'home', checkout:'cart', coupons:'cart', detail:'home', orders:adminMode ? 'settings' : 'home'}[pageId] || pageId;
   setActiveBottomNav(navPage);
   if (pageId === 'cart') renderCart();
   if (pageId === 'checkout') renderCheckout();
@@ -1295,7 +1290,6 @@ function showPage(page, productIds = null) {
     renderHomeOrderStatus();
   }
   if (pageId === 'favorites') renderFavorites();
-  if (pageId === 'settings') renderAccountPage();
   if (pageId === 'contact') {
     renderContactFormDefaults();
     loadStoreContact().catch(error => {
