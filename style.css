@@ -4186,7 +4186,10 @@ body.coupon-wallet-active>header{display:none}
   background:#263b2b
 }
 :root[data-theme="dark"] #home .produce-art{
-  background:transparent
+  background:#fff
+}
+:root[data-theme="dark"] #home .produce-art img{
+  mix-blend-mode:normal
 }
 :root[data-theme="dark"] .home-rewards-banner{
   border-color:#53482e;
@@ -4469,5 +4472,12 @@ body:has(#home.active) .home-hero{
   #home #bestSellers .product-add-button{
     width:30px;
     height:30px
+  }
+  @media (max-width: 767px) {
+  body:has(#home.active) .home-hero {
+    background: #0b5d3b !important;    /* สีเขียว */
+    padding-bottom: 20px !important;   /* เขียวใต้ช่องค้นหา */
+    border-radius: 28px !important;    /* ความโค้งของมุม */
+  }
   }
 }
