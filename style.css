@@ -503,14 +503,6 @@ input,select,textarea{
   border-bottom:1px solid var(--border)
 }
 
-#orderList>.order-points{
-  margin:0 0 12px;
-  padding:12px;
-  border:1px solid var(--border);
-  border-radius:12px;
-  background:var(--soft, #f7faf7)
-}
-
 .order-empty{
   min-height:180px;
   display:flex;
@@ -1379,23 +1371,6 @@ input,select,textarea{
   grid-row:1 / span 2;
   align-self:center;
   color:#197642
-}
-.account-points-card{
-  text-align:left
-}
-.account-points-value{
-  display:flex;
-  align-items:baseline;
-  gap:8px;
-  margin:4px 0 6px;
-  color:#197642
-}
-.account-points-value strong{
-  font-size:36px;
-  line-height:1.1
-}
-.account-points-card>small{
-  color:var(--text-muted)
 }
 .account-avatar-card{
   text-align:center
@@ -2450,11 +2425,6 @@ header p{
   margin:0;
   border-radius:16px
 }
-.points-message{
-  margin:4px 0 12px;
-  color:var(--text-muted);
-  font-size:14px
-}
 .cart-summary{
   padding:14px 16px;
   border:1px solid var(--border);
@@ -3470,7 +3440,7 @@ body:has(#home.active) .home-hero{
 .checkout-empty-state small{font-size:12px}
 .checkout-preference-card>label{margin:0 0 7px}
 .checkout-preference-card>select+label{margin-top:12px}
-.checkout-cold-note,.checkout-points-note{
+.checkout-cold-note{
   margin:10px 0 0;
   padding:9px 11px;
   border-radius:12px;
@@ -3630,7 +3600,6 @@ body.coupon-wallet-active>header{display:none}
 .cart-coupon-hint{justify-content:space-between;align-items:center}
 .cart-coupon-hint span{color:var(--text-muted);font-size:13px}
 .cart-coupon-hint button{flex:none;margin:0}
-.checkout-points-note{background:#fff6e8;color:#8a5a00}
 .checkout-payment-card .payment-options{grid-template-columns:1fr;gap:8px;margin:0}
 .checkout-payment-card .payment-option{
   align-items:center;
@@ -3657,8 +3626,7 @@ body.coupon-wallet-active>header{display:none}
 .checkout-actions .checkout-confirm-button{background:#328b43}
 .checkout-actions .checkout-back-button{background:#f5f0e5;color:#655b46}
 :root[data-theme="dark"] .checkout-card-heading>span{background:#263b2b;color:#b8e3bd}
-:root[data-theme="dark"] .checkout-delivery-status,
-:root[data-theme="dark"] .checkout-points-note{background:#3b3324;color:#f0d39a}
+:root[data-theme="dark"] .checkout-delivery-status{background:#3b3324;color:#f0d39a}
 :root[data-theme="dark"] .checkout-cold-note{background:#223644;color:#acd8f2}
 :root[data-theme="dark"] .checkout-summary-row.total-row{background:#263b2b;color:#b8e3bd}
 :root[data-theme="dark"] .saved-address-actions .secondary,
@@ -3775,9 +3743,7 @@ body.coupon-wallet-active>header{display:none}
   background:#fff;
   object-fit:cover
 }
-.home-brand span,
-.home-rewards-copy,
-.home-rewards-total{
+.home-brand span{
   display:flex;
   flex-direction:column
 }
@@ -3795,30 +3761,6 @@ body.coupon-wallet-active>header{display:none}
   display:flex;
   align-items:center;
   gap:8px
-}
-.home-top-actions .home-points-button{
-  min-height:40px;
-  display:flex;
-  align-items:center;
-  gap:6px;
-  padding:4px 9px;
-  border:1px solid rgba(255,255,255,.34);
-  border-radius:18px;
-  background:rgba(255,255,255,.12);
-  font-size:13px;
-  font-weight:750
-}
-.home-points-icon,
-.home-rewards-icon{
-  width:24px;
-  height:24px;
-  display:grid;
-  place-items:center;
-  border-radius:50%;
-  background:#ffcf56;
-  color:#6b4611;
-  font-size:11px;
-  font-weight:900
 }
 .home-top-actions .home-profile-button{
   width:40px;
@@ -3967,46 +3909,6 @@ body.coupon-wallet-active>header{display:none}
   color:var(--text-muted);
   font-size:10px;
   line-height:1.2
-}
-.home-rewards-banner{
-  width:100%;
-  min-height:60px;
-  display:flex;
-  align-items:center;
-  gap:10px;
-  margin:0 0 14px;
-  padding:9px 12px;
-  border:1px solid #e8dfc7;
-  border-radius:14px;
-  background:#fffaf0;
-  color:var(--text);
-  text-align:left
-}
-.home-rewards-icon{
-  width:33px;
-  height:33px;
-  flex:none;
-  font-size:15px
-}
-.home-rewards-copy{
-  flex:1;
-  gap:2px
-}
-.home-rewards-copy strong{
-  font-size:12px
-}
-.home-rewards-copy small,
-.home-rewards-total small{
-  color:var(--text-muted);
-  font-size:10px
-}
-.home-rewards-total{
-  align-items:flex-end;
-  gap:1px
-}
-.home-rewards-total strong{
-  color:#9b6b10;
-  font-size:15px
 }
 #home .daily-promo{
   min-height:160px;
@@ -4191,10 +4093,6 @@ body.coupon-wallet-active>header{display:none}
 :root[data-theme="dark"] #home .produce-art img{
   mix-blend-mode:normal
 }
-:root[data-theme="dark"] .home-rewards-banner{
-  border-color:#53482e;
-  background:#302b20
-}
 :root[data-theme="dark"] #home .daily-promo{
   background:linear-gradient(115deg,#294b32,#315a35);
   color:#e7f2e5
@@ -4356,24 +4254,6 @@ body.coupon-wallet-active>header{display:none}
   #home .service-card strong{
     font-size:15px
   }
-  #home .home-rewards-banner{
-    min-height:74px;
-    padding:12px 18px
-  }
-  #home .home-rewards-icon{
-    width:42px;
-    height:42px
-  }
-  #home .home-rewards-copy strong{
-    font-size:14px
-  }
-  #home .home-rewards-copy small,
-  #home .home-rewards-total small{
-    font-size:12px
-  }
-  #home .home-rewards-total strong{
-    font-size:18px
-  }
 }
 body:has(#home.active) .home-hero{
   position:relative;
@@ -4443,9 +4323,6 @@ body:has(#home.active) .home-hero{
   }
 }
 @media(max-width:360px){
-  #home .home-top-actions .home-points-button{
-    display:none
-  }
   #home .service-art{
     width:56px;
     height:56px

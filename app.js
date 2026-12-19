@@ -494,7 +494,6 @@ async function loadOrdersFromDatabase() {
       status:o.status,
       etaMinutes:o.eta_minutes,
       etaStart:o.eta_start,
-      pointsAwarded:Number(o.points_awarded),
       quoteRequired:Boolean(o.quote_required),
       acceptedQuoteId:o.accepted_quote_id == null ? null : Number(o.accepted_quote_id),
       createdAt:o.created_at,
@@ -591,7 +590,6 @@ async function respondToQuote(quoteId, accept) {
 }
 
 function renderHomeOrderStatus() {
-  renderHomeHeaderSummary();
   const section = $('homeOrderStatus');
   if (!section) return;
 
@@ -615,7 +613,7 @@ async function refreshCurrentProfile() {
   if (!currentUser) return;
   const {data:profile, error} = await supabaseClient
     .from('market_profiles')
-    .select('display_name,phone,shipping_address,shipping_postal_code,role,points')
+    .select('display_name,phone,shipping_address,shipping_postal_code,role')
     .eq('id', currentUser.id)
     .maybeSingle();
   if (error) throw error;
@@ -624,14 +622,13 @@ async function refreshCurrentProfile() {
     const {data, error:insertError} = await supabaseClient
       .from('market_profiles')
       .upsert({id:currentUser.id, display_name:currentUser.name}, {onConflict:'id'})
-      .select('display_name,phone,shipping_address,shipping_postal_code,role,points')
+      .select('display_name,phone,shipping_address,shipping_postal_code,role')
       .single();
     if (insertError) throw insertError;
     savedProfile = data;
   }
   currentUser.name = savedProfile.display_name || currentUser.name;
   currentUser.role = savedProfile.role;
-  currentUser.points = Number(savedProfile.points) || 0;
   savedAddress = {
     name:currentUser.name,
     phone:savedProfile.phone || '',
@@ -803,7 +800,6 @@ async function syncAuthSession(session) {
     name:user.user_metadata.full_name || user.email || 'ลูกค้า',
     email:user.email || '',
     role:'customer',
-    points:0,
     createdAt:user.created_at || null
   };
   if (guestSavedCouponCodes.length) {
@@ -875,17 +871,8 @@ function updateAccountButton() {
   $('appBottomNav')?.classList.toggle('admin-mode', isAdmin);
   const settingsAccountButton = $('settingsAccountButton');
   if (settingsAccountButton) settingsAccountButton.textContent = 'ออกจากระบบ';
-  renderHomeHeaderSummary();
   renderAccountPage();
   updateChatAccess();
-}
-
-function renderHomeHeaderSummary() {
-  const points = getUserPoints().toLocaleString('th-TH');
-  ['homePoints','homeRewardsPoints'].forEach(id => {
-    const element = $(id);
-    if (element) element.textContent = points;
-  });
 }
 
 function getAccountInitial(name) {
@@ -918,7 +905,6 @@ function renderAccountPage() {
     $('accountPostalCode').value = '';
     $('accountAddress').value = '';
     $('accountOrderSummary').textContent = 'เข้าสู่ระบบเพื่อดูประวัติการสั่งซื้อ';
-    $('accountPointsSummary').textContent = '—';
     $('accountHistoryEmpty').hidden = false;
     $('accountOrderList').hidden = true;
     $('accountOrderList').innerHTML = '';
@@ -968,7 +954,6 @@ function renderAccountPage() {
   $('accountOrderSummary').textContent = orderCount
     ? `มีออเดอร์ทั้งหมด ${orderCount} รายการ`
     : 'ยังไม่มีออเดอร์';
-  $('accountPointsSummary').textContent = getUserPoints().toLocaleString('th-TH');
   $('accountSecurityTitle').textContent = 'บัญชีมีความปลอดภัย';
   $('accountSecurityDescription').textContent = 'เข้าใช้งานผ่าน Supabase';
   $('accountLogoutNavButton').lastChild.textContent = ' ออกจากระบบ';
@@ -1455,7 +1440,7 @@ async function loadMemberProfiles() {
   for (let offset = 0; ; offset += pageSize) {
     const {data, error} = await supabaseClient
       .from('market_profiles')
-      .select('id,display_name,phone,points,created_at')
+      .select('id,display_name,phone,created_at')
       .eq('role', 'customer')
       .order('created_at', {ascending:false})
       .range(offset, offset + pageSize - 1);
@@ -1560,18 +1545,17 @@ function renderMemberRows() {
     <tr>
       <td>${esc(profile.display_name || 'ไม่ระบุชื่อ')}<br><small>${esc(profile.id.slice(0,8))}…</small></td>
       <td>${esc(profile.phone || '—')}</td>
-      <td><strong>${Number(profile.points) || 0}</strong></td>
       <td>${formatDateTime(profile.created_at)}</td>
-    </tr>`).join('') : '<tr><td colspan="4" class="history-empty">ไม่พบสมาชิก</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="3" class="history-empty">ไม่พบสมาชิก</td></tr>';
 }
 
 function renderAdminMembers() {
   return `
     <section class="panel history-panel">
-      <h2>สมาชิกและคะแนนสะสม (${memberProfiles.length})</h2>
+      <h2>สมาชิก (${memberProfiles.length})</h2>
       <div class="admin-toolbar"><input value="${esc(memberQuery)}" placeholder="ค้นหาชื่อ เบอร์โทร หรือรหัสสมาชิก" oninput="memberQuery=this.value;document.getElementById('memberRows').innerHTML=renderMemberRows()"></div>
       <table class="history-table">
-        <thead><tr><th>สมาชิก</th><th>เบอร์โทรศัพท์</th><th>คะแนน</th><th>สมัครเมื่อ</th></tr></thead>
+        <thead><tr><th>สมาชิก</th><th>เบอร์โทรศัพท์</th><th>สมัครเมื่อ</th></tr></thead>
         <tbody id="memberRows">${renderMemberRows()}</tbody>
       </table>
     </section>`;
@@ -1957,9 +1941,6 @@ function renderCart() {
       : (deliveryZones.length ? 'คำนวณเมื่อระบุรหัสไปรษณีย์' : 'ยังไม่ได้กำหนดโซนจัดส่ง'));
   $('cartDiscount').textContent = `− ฿ ${discount.toLocaleString('th-TH')}`;
   $('cartTotal').innerHTML = `<span>${est ? 'ยอดประมาณ' : 'รวมทั้งหมด'}</span><strong>฿ ${(subtotal + deliveryFee - discount).toLocaleString('th-TH')}</strong>`;
-  $('cartPointsMessage').textContent = currentUser
-    ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม`
-    : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
   $('cartNote').textContent = est ? '* สินค้าขายตามน้ำหนัก ราคาจริงคิดหลังชั่ง อาจเพิ่มหรือลดเล็กน้อย' : '';
 }
 
@@ -1967,10 +1948,6 @@ function getDeliveryZone(postalCode) {
   const value = String(postalCode || '').trim();
   if (!/^[0-9]{5}$/.test(value)) return null;
   return deliveryZones.find(zone => zone.active && zone.postalCodes.includes(value)) || null;
-}
-
-function getUserPoints(userId = currentUser && currentUser.id) {
-  return currentUser && currentUser.id === userId ? Number(currentUser.points) || 0 : 0;
 }
 
 function findCoupon(code) {
@@ -2299,9 +2276,6 @@ function renderCheckout() {
   $('couponMessage').textContent = activeCouponCode
     ? couponFailureReason(findCoupon(activeCouponCode), total()) || `ใช้คูปอง ${activeCouponCode} แล้ว`
     : couponMessageText;
-  $('pointsMessage').textContent = currentUser
-    ? `แต้มสะสมของคุณ ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ`
-    : 'เข้าสู่ระบบเพื่อสะสมแต้มเมื่อได้รับสินค้า';
   $('deliveryFeeText').textContent = !deliveryZonesReady
     ? 'โหลดข้อมูลโซนจัดส่งไม่สำเร็จ กรุณาลองใหม่ภายหลัง'
     : (!deliveryZones.length
@@ -2488,8 +2462,7 @@ function renderOrders() {
   if (!adminMode) {
     const myOrders = currentUser ? orders.filter(o => o.userId === currentUser.id) : [];
     $('ordersTitle').textContent = `📦 ออเดอร์ของฉัน (${myOrders.length})`;
-    $('orderList').innerHTML = `<p class="order-points">แต้มสะสม: ${getUserPoints()} แต้ม • รับ 1 แต้มต่อยอดสินค้า 25 บาท เมื่อออเดอร์ส่งสำเร็จ</p>` +
-    (myOrders.length ? myOrders.map(o => `
+    $('orderList').innerHTML = myOrders.length ? myOrders.map(o => `
     <div class="panel order">
     <b>ออเดอร์ #${displayOrderNumber(o)}</b>
     ${esc(o.name)} โทร ${esc(o.phone)}<br>
@@ -2500,7 +2473,7 @@ function renderOrders() {
     <p>สินค้าประมาณ ${money(o.est)}${o.discount ? ` − ส่วนลด ${money(o.discount)}` : ''} + ${formatOrderDelivery(o)}${o.final != null ? ' → <b>ยอดสุทธิ ' + money(o.final) + '</b>' : ''}</p>
     <div class="order-status">สถานะ: ${ST[o.status]}${orderEta(o) ? ' • ' + orderEta(o) : ''}</div>
     ${o.status === 'pending' ? `<div class="order-actions"><button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button></div>` : ''}
-    </div>`).join('') : '<div class="order-empty"><span aria-hidden="true">📦</span><strong>ยังไม่มีออเดอร์</strong><small>ออเดอร์ที่คุณสั่งซื้อจะปรากฏที่นี่</small></div>');
+    </div>`).join('') : '<div class="order-empty"><span aria-hidden="true">📦</span><strong>ยังไม่มีออเดอร์</strong><small>ออเดอร์ที่คุณสั่งซื้อจะปรากฏที่นี่</small></div>';
     return;
   }
 
@@ -2770,7 +2743,6 @@ async function setActual(oid, k, v) {
   save();
   try {
     await Promise.all([loadOrdersFromDatabase(), loadProductsFromDatabase()]);
-    if (o.status === 'delivered') await refreshCurrentProfile();
     renderOrders();
   } catch(error) {
     reportBackendError('โหลดข้อมูลหลังบันทึกน้ำหนักไม่สำเร็จ', error);
@@ -2795,11 +2767,6 @@ async function setStatus(oid, s) {
       updated_at:new Date().toISOString()
     }).eq('id', oid);
     if (error) throw error;
-    if (s === 'delivered' && currentUser && currentUser.id === o.userId) {
-      try { await refreshCurrentProfile(); } catch(profileError) {
-        reportBackendError('โหลดแต้มสะสมไม่สำเร็จ', profileError);
-      }
-    }
     logActivity('เปลี่ยนสถานะ', `เปลี่ยนเป็น ${ST[s]}`, oid);
     save();
     await loadOrdersFromDatabase();

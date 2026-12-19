@@ -7,7 +7,6 @@ create table if not exists public.market_profiles (
   shipping_address text not null default '',
   shipping_postal_code text not null default '',
   role text not null default 'customer' check (role in ('customer', 'admin')),
-  points integer not null default 0 check (points >= 0),
   created_at timestamptz not null default now()
 );
 
@@ -235,7 +234,6 @@ create table if not exists public.market_orders (
     check (status in ('pending', 'confirmed', 'preparing', 'weighed', 'delivering', 'delivered', 'cancelled')),
   eta_minutes integer,
   eta_start timestamptz,
-  points_awarded integer not null default 0 check (points_awarded >= 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -303,7 +301,7 @@ using (id = (select auth.uid()) or public.market_is_admin());
 drop policy if exists market_profiles_insert_self on public.market_profiles;
 create policy market_profiles_insert_self on public.market_profiles
 for insert to authenticated
-with check (id = (select auth.uid()) and role = 'customer' and points = 0);
+with check (id = (select auth.uid()) and role = 'customer');
 
 drop policy if exists market_profiles_update_self on public.market_profiles;
 create policy market_profiles_update_self on public.market_profiles
@@ -608,43 +606,8 @@ using (
 revoke all on public.market_order_items from anon, authenticated;
 grant select on public.market_order_items to authenticated;
 
-create or replace function public.market_update_order_points()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  v_points integer;
-begin
-  if old.status <> 'delivered' and new.status = 'delivered' then
-    v_points := floor(greatest(0, new.final_total - new.delivery_fee) / 25);
-  elsif old.status = 'delivered' and new.status <> 'delivered' then
-    v_points := -old.points_awarded;
-  elsif old.status = 'delivered' and new.status = 'delivered'
-        and new.final_total is distinct from old.final_total then
-    v_points := floor(greatest(0, new.final_total - new.delivery_fee) / 25) - old.points_awarded;
-  else
-    return new;
-  end if;
-
-  update public.market_profiles
-  set points = greatest(0, points + v_points)
-  where id = new.user_id;
-
-  if new.status = 'delivered' then
-    new.points_awarded := floor(greatest(0, new.final_total - new.delivery_fee) / 25);
-  else
-    new.points_awarded := 0;
-  end if;
-  return new;
-end;
-$$;
-
 drop trigger if exists market_order_points_changed on public.market_orders;
-create trigger market_order_points_changed
-before update of status, final_total on public.market_orders
-for each row execute function public.market_update_order_points();
+drop function if exists public.market_update_order_points();
 
 drop function if exists public.market_create_order(text, text, text, text, text, text, text, numeric, text, text, jsonb);
 

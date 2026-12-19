@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="ตลาดสดออนไลน์">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="images/app-icon-180.png">
-<link rel="stylesheet" href="style.css?v=95">
+<link rel="stylesheet" href="style.css?v=96">
 <title>ตลาดสดออนไลน์</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
@@ -59,10 +59,6 @@
         <span><strong>ตลาดสดออนไลน์</strong><small>สดใหม่ ส่งตรงถึงบ้าน</small></span>
       </button>
       <div class="home-top-actions">
-        <span class="home-points-button" aria-label="คะแนนสะสม">
-          <span class="home-points-icon" aria-hidden="true">G</span>
-          <span id="homePoints">0</span>
-        </span>
         <button class="home-theme-button" type="button" onclick="openSettings()" aria-label="สลับโหมดสี" title="สลับโหมดสี">◐</button>
         <button class="home-profile-button" type="button" onclick="openAccount()" aria-label="เข้าสู่ระบบหรือออกจากระบบ">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>
@@ -95,17 +91,17 @@
 
   <section class="home-services">
     <div class="service-grid">
-      <button class="service-card" type="button" onclick="showProductCategory('ผัก')">
-        <span class="service-art produce-art"><img src="images/chinese-kale.png" alt=""></span>
-        <strong>ผักสด</strong>
+      <button class="service-card" type="button" onclick="showProductCategory('ไก่')">
+        <span class="service-art produce-art"><img src="images/chicken-breast.png" alt=""></span>
+        <strong>ไก่</strong>
       </button>
       <button class="service-card" type="button" onclick="showProductCategory('ผลไม้')">
         <span class="service-art produce-art"><img src="images/banana.png" alt=""></span>
         <strong>ผลไม้</strong>
       </button>
-      <button class="service-card" type="button" onclick="showProductCategory('ไก่')">
-        <span class="service-art produce-art"><img src="images/chicken-breast.png" alt=""></span>
-        <strong>ไก่สด</strong>
+      <button class="service-card" type="button" onclick="showProductCategory('ผัก')">
+        <span class="service-art produce-art"><img src="images/chinese-kale.png" alt=""></span>
+        <strong>ผัก</strong>
       </button>
       <button class="service-card" type="button" onclick="showPage('favorites')">
         <span class="service-art"><span aria-hidden="true">♡</span></span>
@@ -133,12 +129,6 @@
     </div>
     <div id="homeOrderList" class="home-order-list"></div>
   </section>
-
-  <div class="home-rewards-banner" aria-label="คะแนนสะสมของคุณ">
-    <span class="home-rewards-icon" aria-hidden="true">G</span>
-    <span class="home-rewards-copy"><strong>คะแนนสะสมของคุณ</strong><small>รับคะแนนเมื่อสั่งซื้อสินค้า</small></span>
-    <span class="home-rewards-total"><strong id="homeRewardsPoints">0</strong><small>คะแนน</small></span>
-  </div>
 
   <section class="daily-promo" aria-label="โปรโมชันตลาดสดออนไลน์">
     <div class="daily-promo-copy">
@@ -215,7 +205,6 @@
     <span>คูปองที่เก็บไว้สามารถเลือกใช้ได้ตอนสั่งซื้อ</span>
     <button type="button" onclick="openCouponWallet()">ดูคูปอง</button>
   </div>
-  <p class="points-message" id="cartPointsMessage"></p>
   <div class="cart-summary">
     <div class="cart-summary-row"><span>ยอดสินค้า</span><strong id="cartSubtotal">฿ 0</strong></div>
     <div class="cart-summary-row"><span>ค่าจัดส่ง</span><strong id="cartDelivery">คำนวณตอนสั่งซื้อ</strong></div>
@@ -289,7 +278,6 @@
             <button type="button" onclick="applyCoupon()">ใช้คูปอง</button>
           </div>
           <p id="couponMessage" class="note"></p>
-          <p id="pointsMessage" class="checkout-points-note"></p>
         </section>
 
         <section class="checkout-card checkout-payment-card">
@@ -448,7 +436,7 @@
     <span>ฉัน</span>
   </button>
 </nav>
-<script src="app.js?v=80"></script>
+<script src="app.js?v=81"></script>
 
 
 </body>
