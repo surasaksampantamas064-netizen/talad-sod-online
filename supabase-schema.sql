@@ -1153,3 +1153,64 @@ exception
   when duplicate_object then null;
 end;
 $$;
+
+-- ============================================================
+-- อัปเดต 2026-12-19: เลขออเดอร์รายวัน + สิทธิ์สำหรับแจ้งเตือน LINE
+-- (ฟังก์ชัน market_create_order ใช้ order_date และ order_number)
+-- ============================================================
+
+alter table public.market_orders
+  add column if not exists order_date date,
+  add column if not exists order_number integer;
+
+update public.market_orders
+set order_date = (created_at at time zone 'Asia/Bangkok')::date
+where order_date is null;
+
+with numbered as (
+  select id,
+         row_number() over (partition by order_date order by id) as n
+  from public.market_orders
+)
+update public.market_orders o
+set order_number = numbered.n
+from numbered
+where o.id = numbered.id and o.order_number is null;
+
+alter table public.market_orders
+  alter column order_date set not null,
+  alter column order_number set not null;
+
+create unique index if not exists market_orders_daily_number_key
+  on public.market_orders (order_date, order_number);
+
+-- ให้ Edge Function notify-owner อ่านรายการสินค้าได้
+grant select on table public.market_order_items to service_role;
+
+-- อัปเดต 2026-12-19: เลขออเดอร์รายวัน + สิทธิ์สำหรับแจ้งเตือน LINE
+alter table public.market_orders
+  add column if not exists order_date date,
+  add column if not exists order_number integer;
+
+update public.market_orders
+set order_date = (created_at at time zone 'Asia/Bangkok')::date
+where order_date is null;
+
+with numbered as (
+  select id,
+         row_number() over (partition by order_date order by id) as n
+  from public.market_orders
+)
+update public.market_orders o
+set order_number = numbered.n
+from numbered
+where o.id = numbered.id and o.order_number is null;
+
+alter table public.market_orders
+  alter column order_date set not null,
+  alter column order_number set not null;
+
+create unique index if not exists market_orders_daily_number_key
+  on public.market_orders (order_date, order_number);
+
+grant select on table public.market_order_items to service_role;

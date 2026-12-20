@@ -866,8 +866,13 @@ async function initializeSupabase() {
 
 function updateAccountButton() {
   const isAdmin = currentUser?.role === 'admin';
-  const adminButton = $('bottomAdminButton');
-  if (adminButton) adminButton.hidden = !isAdmin;
+  const accountButton = $('bottomAccountButton');
+  if (accountButton) {
+    accountButton.hidden = false;
+    accountButton.setAttribute('aria-label', isAdmin ? 'หลังร้าน' : 'ฉัน');
+  }
+  const accountLabel = $('bottomAccountLabel');
+  if (accountLabel) accountLabel.textContent = isAdmin ? 'หลังร้าน' : 'ฉัน';
   $('appBottomNav')?.classList.toggle('admin-mode', isAdmin);
   const settingsAccountButton = $('settingsAccountButton');
   if (settingsAccountButton) settingsAccountButton.textContent = 'ออกจากระบบ';
@@ -2508,7 +2513,10 @@ function renderOrders() {
     <div class="admin-shell">
       <div class="admin-heading">
         <h2>ภาพรวมร้านค้า</h2>
-        <button onclick="showPage('shop')">ดูหน้าร้าน</button>
+        <div class="admin-heading-actions">
+          <button type="button" onclick="showPage('shop')">ดูหน้าร้าน</button>
+          <button type="button" class="danger" onclick="logout()">ออกจากระบบ</button>
+        </div>
       </div>
       <div class="admin-tabs">
         <button class="${adminView === 'dashboard' ? '' : 'secondary'}" onclick="setAdminView('dashboard')">📊 ภาพรวมและจัดการ</button>
@@ -2760,13 +2768,16 @@ async function setStatus(oid, s) {
     ? (o.etaMinutes || (s === 'delivering' ? 25 : 30))
     : o.etaMinutes;
   try {
-    const {error} = await supabaseClient.from('market_orders').update({
-      status:s,
-      eta_start:etaStart,
-      eta_minutes:etaMinutes,
-      updated_at:new Date().toISOString()
-    }).eq('id', oid);
+  const {error} = await supabaseClient.rpc('market_set_order_status', {
+      p_order_id: oid,
+      p_status: s
+    });
     if (error) throw error;
+    const {error: etaError} = await supabaseClient.from('market_orders').update({
+      eta_start: etaStart,
+      eta_minutes: etaMinutes
+    }).eq('id', oid);
+    if (etaError) throw etaError;
     logActivity('เปลี่ยนสถานะ', `เปลี่ยนเป็น ${ST[s]}`, oid);
     save();
     await loadOrdersFromDatabase();

@@ -844,6 +844,7 @@ input,select,textarea{
 .admin-shell { max-width: 1100px; margin: auto; }
 .admin-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
 .admin-heading h2 { margin:0; }
+.admin-heading-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .admin-stats {
   display:grid;
   grid-template-columns:repeat(4,minmax(140px,1fr));
