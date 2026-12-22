@@ -1872,13 +1872,35 @@ function renderFavorites() {
 }
 
 function setSearchQuery(value) {
-  q = value.trim();
-  ['homeSearch','search'].forEach(id => {
+  const term = value.trim();
+  const fromHome = $('home').classList.contains('active');
+
+  // ค้นหาจากหน้าแรก: เปิดหน้าสินค้าก่อน เพื่อให้เห็นผลลัพธ์
+  if (fromHome && term) {
+    showPage('shop'); // showPage ล้างช่องค้นหา จึงต้องใส่ค่ากลับหลังจากนั้น
+    q = term;
+    ['homeSearch', 'search'].forEach(id => {
+      const input = $(id);
+      if (input) input.value = value;
+    });
+    renderProducts();
+    const shopInput = $('search');
+    if (shopInput) {
+      shopInput.removeAttribute('readonly');
+      shopInput.focus();
+      shopInput.setSelectionRange(value.length, value.length);
+    }
+    return;
+  }
+
+  q = term;
+  ['homeSearch', 'search'].forEach(id => {
     const input = $(id);
     if (input && input.value !== value) input.value = value;
   });
   renderProducts();
 }
+
 
 function viewProduct(id) {
   selected = id; const p = byId(id);
