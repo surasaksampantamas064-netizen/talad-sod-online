@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="ตลาดสดออนไลน์">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="images/app-icon-180.png">
-<link rel="stylesheet" href="style.css?v=96">
+<link rel="stylesheet" href="style.css?v=97">
 <title>ตลาดสดออนไลน์</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase-config.js"></script>
@@ -387,7 +387,10 @@
     <label id="authEmailLabel">อีเมล</label>
     <input id="authEmail" type="email" autocomplete="email" placeholder="name@example.com">
     <label id="authPasswordLabel">รหัสผ่าน</label>
-    <input id="authPassword" type="password" autocomplete="current-password" placeholder="อย่างน้อย 6 ตัวอักษร">
+    <div id="authPasswordControl" class="auth-password-control">
+      <input id="authPassword" type="password" autocomplete="current-password" placeholder="อย่างน้อย 6 ตัวอักษร">
+      <button id="authPasswordToggle" class="auth-password-toggle" type="button" aria-label="แสดงรหัสผ่าน" aria-pressed="false" onclick="toggleAuthPasswordVisibility()">แสดง</button>
+    </div>
     <button id="forgotPasswordButton" class="forgot-password-button" type="button" onclick="requestPasswordReset()">ลืมรหัสผ่าน?</button>
     <div class="auth-buttons">
       <button id="authSubmit" onclick="submitAuth()">เข้าสู่ระบบ</button>
@@ -425,18 +428,20 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.4L22 8H6"/><circle cx="10" cy="21" r="1"/><circle cx="18" cy="21" r="1"/></svg>
       <span class="bottom-cart-count" id="bottomCartCount" aria-hidden="true" hidden>0</span>
     </span>
-    <span>ตะกร้า</span>
+
+  <span>ตะกร้า</span>
   </button>
   <button class="bottom-nav-item" data-page="chat" onclick="showPage('chat')">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z"/></svg>
     <span>ถามAI</span>
   </button>
+  
   <button class="bottom-nav-item" id="bottomAccountButton" data-page="settings" onclick="openAccount()" aria-label="ฉัน">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg>
     <span id="bottomAccountLabel">ฉัน</span>
   </button>
 </nav>
-<script src="app.js?v=82"></script>
+<script src="app.js?v=84"></script>
 
 
 </body>

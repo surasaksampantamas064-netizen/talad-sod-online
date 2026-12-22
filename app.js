@@ -354,12 +354,70 @@ function setBackendStatus(message, isError = false) {
   status.hidden = !message;
 }
 
+const ERROR_TH = {
+  'Invalid login credentials': 'อีเมลหรือรหัสผ่านไม่ถูกต้อง',
+  'Email not confirmed': 'ยังไม่ได้ยืนยันอีเมล กรุณาตรวจกล่องจดหมาย',
+  'User already registered': 'อีเมลนี้สมัครสมาชิกแล้ว',
+  // สั่งซื้อ
+  'Sign in is required': 'กรุณาเข้าสู่ระบบก่อน',
+  'Customer name, phone, and address are required': 'กรุณากรอกชื่อ เบอร์โทร และที่อยู่ให้ครบ',
+  'A valid five-digit postal code is required': 'กรุณากรอกรหัสไปรษณีย์ 5 หลักให้ถูกต้อง',
+  'Delivery is not available for this postal code': 'ยังไม่ให้บริการจัดส่งในรหัสไปรษณีย์นี้',
+  'Invalid payment method': 'วิธีชำระเงินไม่ถูกต้อง',
+  'Invalid substitution policy': 'ตัวเลือกกรณีสินค้าหมดไม่ถูกต้อง',
+  'At least one order item is required': 'ตะกร้าว่าง กรุณาเลือกสินค้าก่อนสั่งซื้อ',
+  'Duplicate products are not allowed': 'มีสินค้าซ้ำในตะกร้า',
+  'Invalid product quantity': 'จำนวนสินค้าไม่ถูกต้อง',
+  'Product is unavailable': 'สินค้าบางรายการไม่พร้อมขายแล้ว',
+  'Coupon is invalid, expired, or exhausted': 'คูปองไม่ถูกต้อง หมดอายุ หรือถูกใช้ครบแล้ว',
+  'Order does not meet coupon minimum': 'ยอดสั่งซื้อไม่ถึงขั้นต่ำของคูปอง',
+
+  // ยกเลิกออเดอร์
+  'Order unavailable': 'ไม่พบออเดอร์นี้',
+  'Only pending orders can be cancelled': 'ยกเลิกได้เฉพาะออเดอร์ที่ร้านยังไม่รับ กรุณาติดต่อร้าน',
+  'Delivered orders cannot be cancelled': 'ออเดอร์ที่ส่งสำเร็จแล้วยกเลิกไม่ได้',
+
+  // เปลี่ยนสถานะ / ใส่น้ำหนัก (หลังร้าน)
+  'Admin only': 'เฉพาะผู้ดูแลร้านเท่านั้น',
+  'Admin access required': 'เฉพาะผู้ดูแลร้านเท่านั้น',
+  'Invalid status': 'สถานะไม่ถูกต้อง',
+  'Order not found': 'ไม่พบออเดอร์',
+  'Cancelled orders cannot be changed': 'ออเดอร์ที่ยกเลิกแล้วเปลี่ยนสถานะไม่ได้',
+  'Enter actual weight for all weighed items first': 'กรุณาใส่น้ำหนักจริงของสินค้าชั่งน้ำหนักให้ครบก่อน',
+  'Invalid actual quantity': 'น้ำหนักไม่ถูกต้อง',
+  'Order cannot be weighed in current status': 'สถานะปัจจุบันของออเดอร์ใส่น้ำหนักไม่ได้',
+  'Accepted quote cannot be changed': 'ลูกค้ายอมรับยอดแล้ว แก้น้ำหนักไม่ได้',
+  'A pending quote is awaiting customer response': 'กำลังรอลูกค้าตอบรับยอดใหม่ แก้น้ำหนักไม่ได้',
+  'Weighed product was not found': 'ไม่พบสินค้าชั่งน้ำหนักรายการนี้',
+  'Product not found': 'ไม่พบสินค้า',
+  'Insufficient stock for actual weight': 'สต็อกไม่พอสำหรับน้ำหนักจริง',
+  'Coupon snapshot is missing for this order': 'ข้อมูลคูปองของออเดอร์นี้ไม่ครบ',
+  'Customer must accept quote before delivery': 'ลูกค้ายังไม่ยอมรับยอดใหม่ จึงจัดส่งไม่ได้',
+  'Accepted quote is required before delivery': 'ลูกค้ายังไม่ยอมรับยอดใหม่ จึงจัดส่งไม่ได้'
+};
+
+function thaiErrorMessage(message) {
+  const text = String(message || '');
+  if (ERROR_TH[text]) return ERROR_TH[text];
+  if (text.startsWith('Invalid status change')) {
+    return 'เปลี่ยนสถานะข้ามขั้นหรือย้อนกลับไม่ได้ ต้องเปลี่ยนทีละขั้น';
+  }
+  const stock = text.match(/^Insufficient stock for (.+)$/);
+  if (stock) return `สินค้า ${stock[1]} เหลือไม่พอ`;
+  if (/permission denied/i.test(text)) return 'ไม่มีสิทธิ์ทำรายการนี้';
+  if (/failed to fetch|networkerror/i.test(text)) return 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต';
+  if (/jwt expired/i.test(text)) return 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';
+  return text;
+}
+
 function reportBackendError(context, error) {
   console.error(context, error);
-  const message = error && error.message ? error.message : String(error || 'Unknown error');
+  const raw = error && error.message ? error.message : String(error || 'Unknown error');
+  const message = thaiErrorMessage(raw);
   setBackendStatus(`${context}: ${message}`, true);
   toast(`${context}: ${message}`);
 }
+
 
 function productFromDatabase(row) {
   const localImage = products.find(p => p.id === Number(row.id));
@@ -1103,7 +1161,8 @@ function renderAuthMode() {
   $('authEmailLabel').classList.toggle('is-hidden', recovering);
   $('authEmail').classList.toggle('is-hidden', recovering);
   $('authPasswordLabel').classList.toggle('is-hidden', resetting);
-  $('authPassword').classList.toggle('is-hidden', resetting);
+  $('authPasswordControl').classList.toggle('is-hidden', resetting);
+  setAuthPasswordVisibility(false);
   $('authPasswordLabel').textContent = recovering ? 'รหัสผ่านใหม่' : 'รหัสผ่าน';
   $('authPassword').placeholder = registering || recovering ? 'อย่างน้อย 6 ตัวอักษร' : 'รหัสผ่าน';
   document.querySelector('.auth-switch').hidden = recovering;
@@ -1117,6 +1176,17 @@ function renderAuthMode() {
     $('authSwitchText').textContent = 'ยังไม่มีบัญชี?';
     document.querySelector('.auth-switch button').textContent = 'สมัครสมาชิก';
   }
+}
+
+function setAuthPasswordVisibility(visible) {
+  $('authPassword').type = visible ? 'text' : 'password';
+  $('authPasswordToggle').textContent = visible ? 'ซ่อน' : 'แสดง';
+  $('authPasswordToggle').setAttribute('aria-label', visible ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
+  $('authPasswordToggle').setAttribute('aria-pressed', String(visible));
+}
+
+function toggleAuthPasswordVisibility() {
+  setAuthPasswordVisibility($('authPassword').type === 'password');
 }
 
 function toggleAuthMode() {
@@ -2570,7 +2640,7 @@ function renderOrders() {
                 ${ADMIN_STATUS_VALUES.map(s => `<option value="${s}" ${(s === o.status || (s === 'preparing' && ['pending','confirmed'].includes(o.status))) ? 'selected' : ''}>${ST[s]}</option>`).join('')}
               </select>
               ${o.status === 'pending' ? `<button onclick="confirmAdminOrder(${o.id})">✅ ยืนยันออเดอร์</button>` : ''}
-              ${o.status !== 'cancelled' ? `<button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button>` : ''}
+              ${!['cancelled','delivered'].includes(o.status) ? `<button class="danger" onclick="cancelOrder(${o.id})">ยกเลิกออเดอร์</button>` : ''}
             </div>
             ${['confirmed','preparing','weighed','delivering'].includes(o.status) ? `
               <div class="eta-control">
@@ -2685,7 +2755,6 @@ function renderOrders() {
 
 function renderAdminHistory() {
   const history = orders.filter(o => {
-    if (o.status !== 'delivered') return false;
     const haystack = `${displayOrderNumber(o)} ${o.id} ${o.name} ${o.phone} ${o.address} ${ST[o.status]} ${o.items.map(i => i.name).join(' ')}`.toLowerCase();
     return !historyQuery || haystack.includes(historyQuery.toLowerCase());
   });
@@ -2693,7 +2762,7 @@ function renderAdminHistory() {
     <div class="panel history-panel">
       <h2>🕘 ประวัติออเดอร์ทั้งหมด</h2>
       <div class="admin-toolbar">
-        <input value="${esc(historyQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ลูกค้า สินค้า หรือสถานะ" oninput="historyQuery=this.value;renderOrders()">
+        <input type="search" name="order-history-search" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" value="${esc(historyQuery)}" placeholder="🔍 ค้นหาเลขออเดอร์ ลูกค้า สินค้า หรือสถานะ" oninput="historyQuery=this.value;renderOrders()">
       </div>
       <table class="history-table">
         <thead>
@@ -2785,6 +2854,7 @@ async function setStatus(oid, s) {
     return true;
   } catch(error) {
     reportBackendError('เปลี่ยนสถานะออเดอร์ไม่สำเร็จ', error);
+    renderOrders();
     return false;
   }
 }

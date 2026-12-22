@@ -447,6 +447,26 @@ input,select,textarea{
   border-radius:14px;
   padding:9px 12px
 }
+.auth-password-control{
+  position:relative
+}
+.auth-password-control input{
+  padding-right:72px
+}
+.auth-password-toggle{
+  position:absolute;
+  top:50%;
+  right:6px;
+  transform:translateY(-50%);
+  padding:6px 8px;
+  background:transparent;
+  color:#176b25;
+  font-weight:bold
+}
+.auth-password-toggle:focus-visible{
+  outline:2px solid #176b25;
+  outline-offset:1px
+}
 .auth-buttons{
   display:grid;
   gap:9px;
@@ -466,7 +486,8 @@ input,select,textarea{
 #authEmailLabel.is-hidden,
 #authPasswordLabel.is-hidden,
 #authEmail.is-hidden,
-#authPassword.is-hidden{
+#authPassword.is-hidden,
+#authPasswordControl.is-hidden{
   display:none
 }
 .facebook-button{
@@ -1799,6 +1820,7 @@ body.settings-open > #floatingCart{
 :root[data-theme="dark"] .checkout-summary-title,
 :root[data-theme="dark"] .auth-card h2,
 :root[data-theme="dark"] .auth-switch button,
+:root[data-theme="dark"] .auth-password-toggle,
 :root[data-theme="dark"] .admin-stat strong,
 :root[data-theme="dark"] .report-card strong{
   color:#b8e3bd
@@ -2552,7 +2574,7 @@ header p{
   bottom:calc(10px + env(safe-area-inset-bottom));
   left:0;
   display:grid;
-  grid-template-columns:repeat(3,1fr);
+  grid-template-columns:repeat(4,1fr);
   width:min(calc(100% - 24px),640px);
   min-height:72px;
   margin:0 auto;
